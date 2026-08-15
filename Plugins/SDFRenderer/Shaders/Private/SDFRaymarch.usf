@@ -1,0 +1,8 @@
+#include "/Engine/Public/Platform.ush"
+
+void MainPS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	OutColor = float4(1.0, 0.0, 0.0, 1.0);
+}

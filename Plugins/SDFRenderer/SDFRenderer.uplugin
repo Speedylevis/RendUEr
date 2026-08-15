@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "FriendlyName": "SDF Renderer",
+  "Modules": [
+    {
+      "Name": "SDFRenderer",
+      "Type": "Runtime",
+      "LoadingPhase": "PostConfigInit"
+    }
+  ]
+}
