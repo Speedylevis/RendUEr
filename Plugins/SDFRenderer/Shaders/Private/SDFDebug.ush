@@ -14,12 +14,18 @@
 #define DBG_DRIFT     8
 #define DBG_FURNACE   9
 
-// Harness modes
+// Harness modes (Rung 1)
 // These are not part of the port and they never get replaced
 #define DBG_FLAT      90
 #define DBG_HEATMAP   91
 #define DBG_IDCOLOR   92
 #define DBG_SCREENUV  93
+
+// Rung 2: ray basis and depth conversion
+#define DBG_RAYDIR      94   // ray direction, encoded *0.5+0.5
+#define DBG_RECON       95   // |RO + RD*t - SvPositionToTranslatedWorld|, per axis
+#define DBG_RAY_T       97   // t along the ray, heatmap over r.SDF.TRange
+#define DBG_RECON_SPLIT 99   // red = along-ray error, green = perpendicular, both relative to t
 
 // clamp(x, 0, 1) -> saturate
 // Otherwise identical to the prototype
@@ -29,6 +35,15 @@ float3 Heatmap(float t)
 	return saturate(float3(1.5 - abs(4.0 * t - 3.0),
 						   1.5 - abs(4.0 * t - 2.0),
 						   1.5 - abs(4.0 * t - 1.0)));
+}
+
+// Black at zero, so "correct" is unambiguous
+// Heatmap()'s cold end is blue, which is fine for step counts and wrong for error
+float3 ErrorRamp(float t)
+{
+	t = saturate(t);
+	float3 C = lerp(float3(0.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), saturate(t * 2.0));
+	return lerp(C, float3(1.0, 0.0, 0.0), saturate(t * 2.0 - 1.0));
 }
 
 // fract -> frac
@@ -44,4 +59,13 @@ float3 UnimplementedStripes(float2 PixelPos)
 {
 	float S = step(0.5, frac((PixelPos.x + PixelPos.y) * 0.02));
 	return lerp(float3(0.12, 0.12, 0.12), float3(0.35, 0.0, 0.0), S);
+}
+
+// Marks pixels where a test needs rasterized geometry underneath and there isn't any
+// Deliberately not black: in the reconstruction views, black is the pass condition,
+// so "nothing to compare against" must not look like "compared and correct"
+float3 NoGeometryMarker(float2 PixelPos)
+{
+	float S = step(0.5, frac((PixelPos.x - PixelPos.y) * 0.02));
+	return lerp(float3(0.0, 0.0, 0.10), float3(0.0, 0.0, 0.22), S);
 }
