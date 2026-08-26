@@ -1,0 +1,47 @@
+﻿#pragma once
+
+// The porting checklist, as an enum
+// These mirror the prototype's DBG_* values exactly so screenshots compare one-to-one
+// Anything not yet ported falls through to the stripe pattern
+#define DBG_DEFAULT   0
+#define DBG_STEPS_BW  1
+#define DBG_STEPS_C   2
+#define DBG_STATUS    3
+#define DBG_DEPTH     4
+#define DBG_PRIM      5
+#define DBG_NORMAL    6
+#define DBG_CALLS     7
+#define DBG_DRIFT     8
+#define DBG_FURNACE   9
+
+// Harness modes
+// These are not part of the port and they never get replaced
+#define DBG_FLAT      90
+#define DBG_HEATMAP   91
+#define DBG_IDCOLOR   92
+#define DBG_SCREENUV  93
+
+// clamp(x, 0, 1) -> saturate
+// Otherwise identical to the prototype
+float3 Heatmap(float t)
+{
+	t = saturate(t);
+	return saturate(float3(1.5 - abs(4.0 * t - 3.0),
+						   1.5 - abs(4.0 * t - 2.0),
+						   1.5 - abs(4.0 * t - 1.0)));
+}
+
+// fract -> frac
+// Golden-ratio hue rotation, spreads adjacent IDs apart
+float3 IdColor(int Id)
+{
+	float H = frac(float(Id) * 0.618033988749);
+	return saturate(abs(frac(H + float3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0);
+}
+
+// Basically used to represent "This mode exists but isn't ported yet"
+float3 UnimplementedStripes(float2 PixelPos)
+{
+	float S = step(0.5, frac((PixelPos.x + PixelPos.y) * 0.02));
+	return lerp(float3(0.12, 0.12, 0.12), float3(0.35, 0.0, 0.0), S);
+}

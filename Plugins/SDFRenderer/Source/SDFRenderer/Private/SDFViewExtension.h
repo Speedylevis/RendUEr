@@ -12,7 +12,4 @@ public:
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const FPostProcessingInputs& Inputs) override;
-
-private:
-	uint64 FrameCounter = 0;
 };
