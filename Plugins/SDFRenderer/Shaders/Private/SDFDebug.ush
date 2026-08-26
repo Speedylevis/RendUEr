@@ -27,6 +27,39 @@
 #define DBG_RAY_T       97   // t along the ray, heatmap over r.SDF.TRange
 #define DBG_RECON_SPLIT 99   // red = along-ray error, green = perpendicular, both relative to t
 
+// Rung 3: march statuses, mirrored from prototype
+#define MARCH_HIT     0
+#define MARCH_MISS    1
+#define MARCH_EXHAUST 2
+
+// Rung 0's disc kept as a permanent harness mode
+// If everything else goes back, this answers "is the pass running at all"
+#define DBG_DISC 98
+
+float3 StatusColor(int Status)
+{
+	switch (Status)
+	{
+	case MARCH_HIT:     return float3(0.0, 1.0, 0.0);
+	case MARCH_MISS:    return float3(1.0, 0.0, 0.0);
+	case MARCH_EXHAUST: return float3(0.0, 0.0, 1.0);
+	}
+	return float3(1.0, 0.0, 1.0);
+}
+
+// Scale readout for the step-count views: N ticks == a range of 16 << (N-1)
+// Caller passes pixel coords measured from the bottom-left of the viewport,
+// because the prototype's fragCoord.y points up and SvPosition.y points down
+// fmod is safe here only because both operands are non-negative
+// the general Mod() helper the port needs arrives with the checkerboard at rung 5
+bool StepScaleTick(float2 ViewPixelFromBottom, float StepsRange)
+{
+	float Ticks = floor(log2(max(StepsRange, 1.0) / 16.0) + 0.5) + 1.0;
+	return ViewPixelFromBottom.y < 24.0
+		&& ViewPixelFromBottom.x < 24.0 * Ticks
+		&& fmod(ViewPixelFromBottom.x, 24.0) > 4.0;
+}
+
 // clamp(x, 0, 1) -> saturate
 // Otherwise identical to the prototype
 float3 Heatmap(float t)

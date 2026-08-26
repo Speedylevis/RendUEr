@@ -6,12 +6,25 @@ Texture2D SceneDepthTexture;
 float4 TestParams;
 float4 DepthVizParams;
 float4 DebugParams; // x: abs error scale  y: rel error scale  z: t range  w: unused
+float4 SphereParams; // xyz: center in TRANSLATED world  w: radius
+float4 MarchParams;  // x: tMax  y: step scale  z: hit eps floor  w: pixel eps fraction
 int DebugMode;
+
+// Loop bound, so it stays a compile-time constant
+#define SDF_MAX_STEPS 255
 
 struct FSDFRay
 {
 	float3 Origin;    // translated world space
 	float3 Direction; // unit, directions are identical in world and translated world
+};
+
+struct FSDFMarchResult
+{
+	int   StepCt;
+	int   Status;
+	float T;
+	int   Id; // -1 until rung 5, the field exists now so the struct never changes shape
 };
 
 // Common.ush's SvPositionToScreenPosition, minus its trailing multiply by SvPosition.w
@@ -70,6 +83,76 @@ bool SDFReconstruct(float2 SvPixelPos, float DeviceZ, FSDFRay Ray, out float3 PR
 	return true;
 }
 
+/* SCENE */
+
+float sdSphere(float3 P, float R)
+{
+	return length(P) - R;
+}
+
+// The one function rung 5 replaces
+// Everything below this line is written once and never touched again
+float SDFMap(float3 P)
+{
+	return sdSphere(P - SphereParams.xyz, SphereParams.w);
+}
+
+/* MARCH */
+
+// Prototype: max(HIT_EPS_MIN, t * PIXEL_EPS_FRAC / (FOCAL * iResolution.y))
+//
+// Rederived, not translated
+// The prototype's uv.y runs [-1,1] over the viewport height and FOCAL is the tangent scale on that axis,
+// which is exactly what NDC y and ViewToClip[1][1] are here
+// So one NDC unit is 1/FocalY of tangent, one pixel is 2/Height of NDC,
+// and PIXEL_EPS_FRAC keeps its meaning across the port
+//
+// ViewSizeAndInvSize is render resolution, so this tracks r.ScreenPercentage for free
+// Jitter lives in the ViewToClip translation row and does not disturb [1][1]
+// ViewToClipNoAA[1][1] is the same number if that ever needs proving
+float SDFHitEps(float T)
+{
+	float FocalY = View.ViewToClip[1][1];
+	return max(MarchParams.z, T * MarchParams.w / (FocalY * View.ViewSizeAndInvSize.y));
+}
+
+// [loop] on a 255-iteration body is insurance against the compiler deciding to unroll
+// It costs nothing here and it will matter a lot once rung 6 nests a primitive loop inside
+FSDFMarchResult SDFRayMarch(FSDFRay Ray, float TMax)
+{
+	FSDFMarchResult Res;
+	Res.T = 0.0; // MIN_DIST
+	Res.Id = -1;
+	Res.Status = MARCH_EXHAUST;
+
+	int Step = 0;
+
+	[loop]
+	for (Step = 0; Step < SDF_MAX_STEPS; Step++)
+	{
+		float D = SDFMap(Ray.Origin + Res.T * Ray.Direction);
+
+		if (D < SDFHitEps(Res.T))
+		{
+			Res.Status = MARCH_HIT;
+			break;
+		}
+
+		Res.T += D * MarchParams.y;
+
+		if (Res.T > TMax)
+		{
+			Res.Status = MARCH_MISS;
+			break;
+		}
+	}
+
+	// Assigned after the loop so the counts match the prototype exactly:
+	// index-at-break on hit/miss, SDF_MAX_STEPS on exhaust
+	Res.StepCt = Step;
+	return Res;
+}
+
 void MainPS(
 	float4 SvPosition : SV_POSITION,
 	out float4 OutColor : SV_Target0,
@@ -90,17 +173,21 @@ void MainPS(
 	float DeviceZ = SceneDepthTexture.Load(int3(SvPosition.xy, 0)).r;
 	
 	FSDFRay Ray = SDFBuildRay(SvPosition.xy);
+	
+	// Rung 3 writes no depth of its own
+	// Writing back the value already there is a deliberate no-op:
+	// CF_GreaterEqual passes on equality, so the sphere composites as an OVERLAY
+	// and the depth buffer reaches post and TSR untouched
+	// Consequence: the SDF sphere draws in front of raster geometry regardless of where it actually is
+	// That is why the rung-3 green light is side-by-side and not intersecting
+	// Occlusion is rung 4's claim, and rung 4 replaces this line
+	OutDepth = DeviceZ;
 
 	/* Debug overlays */
-	// Writing DeviceZ back is a deliberate no-op: CF_GreaterEqual passes on equality,
-	// and the value written is the one already there
-	// So an overlay covers the screen without stomping the depth buffer for post/TSR
-	// (At rung 4, if this gets awkward, it becomes a permutation with a DepthNop binding instead)
 	if (DebugMode != DBG_DEFAULT)
 	{
-		OutDepth = DeviceZ;
-
-		float2 UV = (SvPosition.xy - ViewMin) * View.ViewSizeAndInvSize.zw;
+		float2 ViewPixel = SvPosition.xy - ViewMin;
+		float2 UV = ViewPixel * View.ViewSizeAndInvSize.zw;
 
 		switch (DebugMode)
 		{
@@ -171,6 +258,50 @@ void MainPS(
 			OutColor = float4(abs(Along) * RelScale, length(Perp) * RelScale, 0.0, 1.0);
 			return;
 		}
+		
+		case DBG_STEPS_BW:
+		case DBG_STEPS_C:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MarchParams.x);
+
+			float StepsRange = max(DebugParams.w, 1.0);
+			float F = float(Res.StepCt) / StepsRange;
+
+			float3 C = (DebugMode == DBG_STEPS_C) ? Heatmap(F) : float3(F, F, F);
+
+			// Flip to bottom-left origin so the tick strip lands where the
+			// Shadertoy screenshots have it
+			float2 FromBottom = float2(ViewPixel.x, View.ViewSizeAndInvSize.y - ViewPixel.y);
+			if (StepScaleTick(FromBottom, StepsRange))
+			{
+				C = float3(1.0, 1.0, 1.0);
+			}
+
+			OutColor = float4(C, 1.0);
+			return;
+		}
+
+		case DBG_STATUS:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MarchParams.x);
+			OutColor = float4(StatusColor(Res.Status), 1.0);
+			return;
+		}
+
+		case DBG_DISC:
+		{
+			// Rung 0's plumbing check, preserved
+			float2 Centre = ViewMin + View.ViewSizeAndInvSize.xy * 0.5;
+			if (length(SvPosition.xy - Centre) > TestParams.y)
+			{
+				discard;
+			}
+
+			float V = saturate(ConvertFromDeviceZ(DeviceZ) / DepthVizParams.x);
+			OutColor = float4(0.0, V, 1.0 - V, 1.0);
+			OutDepth = ConvertToDeviceZ(TestParams.x);
+			return;
+		}
 
 		default:
 			OutColor = float4(UnimplementedStripes(SvPosition.xy), 1.0);
@@ -178,17 +309,16 @@ void MainPS(
 		}
 	}
 
-	/* Payload: unchanged rung-0 test disc, rung 2 adds no SDF */
-	float2 Center = ViewMin + View.ViewSizeAndInvSize.xy * 0.5;
+	/* Payload: rung 3, hit or miss, nothing else */
+	FSDFMarchResult Res = SDFRayMarch(Ray, MarchParams.x);
 
-	if (length(SvPosition.xy - Center) > TestParams.y)
+	// Exhaust discards too
+	// If exhaustion is ever happening it should be diagnosed through DBG_STATUS,
+	// not quietly shaded as if it were a surface
+	if (Res.Status != MARCH_HIT)
 	{
 		discard;
 	}
 
-	float SceneWorldZ = ConvertFromDeviceZ(DeviceZ);
-	float V = saturate(SceneWorldZ / DepthVizParams.x);
-
-	OutColor = float4(0.0, V, 1.0 - V, 1.0);
-	OutDepth = ConvertToDeviceZ(TestParams.x);
+	OutColor = float4(1.0, 1.0, 1.0, 1.0);
 }

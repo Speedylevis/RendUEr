@@ -49,9 +49,9 @@ static TAutoConsoleVariable<int32> CVarSDFDebug(
 	0,
 	TEXT("SDF pass debug visualisation.\n")
 	TEXT("  0  default (payload)\n")
-	TEXT("  1  step count, greyscale        [not ported]\n")
-	TEXT("  2  step count, heatmap          [not ported]\n")
-	TEXT("  3  march status                 [not ported]\n")
+	TEXT("  1  step count, greyscale\n")
+	TEXT("  2  step count, heatmap\n")
+	TEXT("  3  march status\n")
 	TEXT("  4  linear depth                 [not ported]\n")
 	TEXT("  5  primitive ID                 [not ported]\n")
 	TEXT("  6  surface normal               [not ported]\n")
@@ -65,8 +65,61 @@ static TAutoConsoleVariable<int32> CVarSDFDebug(
 	TEXT(" 94  ray direction\n")
 	TEXT(" 95  ray/raster reconstruction difference, per axis\n")
 	TEXT(" 97  t along ray\n")
+	TEXT(" 98  rung-0 test disc (plumbing)\n")
 	TEXT(" 99  relative to t ray/raster reconstrution difference\n"),
 	ECVF_RenderThreadSafe);
+
+/* SPHERE */
+// Authored in WORLD space and pre-translated before upload
+
+static TAutoConsoleVariable<float> CVarSDFSphereX(
+	TEXT("r.SDF.SphereX"), 0.0f,
+	TEXT("Test sphere centre, world X."), ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSDFSphereY(
+	TEXT("r.SDF.SphereY"), 0.0f,
+	TEXT("Test sphere centre, world Y."), ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSDFSphereZ(
+	TEXT("r.SDF.SphereZ"), 100.0f,
+	TEXT("Test sphere centre, world Z."), ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSDFSphereRadius(
+	TEXT("r.SDF.SphereRadius"), 100.0f,
+	TEXT("Test sphere radius. Match the raster comparison mesh."),
+	ECVF_RenderThreadSafe);
+
+/* MARCH TUNING */
+// One CVar each so a bad silhouette can be bisected
+
+static TAutoConsoleVariable<float> CVarSDFMaxDist(
+	TEXT("r.SDF.MaxDist"), 10000.0f,
+	TEXT("Ray march tMax (uu). Scene-depth clamping replaces this at rung 11."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSDFStepScale(
+	TEXT("r.SDF.StepScale"), 1.0f,
+	TEXT("Multiplier on each safe step. 1.0 is the conservative sphere-tracing bound."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSDFHitEpsMin(
+	TEXT("r.SDF.HitEpsMin"), 0.05f,
+	TEXT("World-unit floor on the hit epsilon, for geometry near the camera."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSDFPixelEpsFrac(
+	TEXT("r.SDF.PixelEpsFrac"), 0.5f,
+	TEXT("Hit epsilon as a fraction of the pixel footprint at t.\n")
+	TEXT("Crank it to 50 and the silhouette should visibly erode - that is the\n")
+	TEXT("live-wire test that the projection term in SDFHitEps is actually connected."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> CVarSDFStepsVisRange(
+	TEXT("r.SDF.StepsVisRange"), 30.0f,
+	TEXT("Step count mapped to the top of the step-count views (debug 1 and 2)."),
+	ECVF_RenderThreadSafe);
+
+/* CONSTRUCTOR */
 
 FSDFViewExtension::FSDFViewExtension(const FAutoRegister& AutoRegister)
 	: FSceneViewExtensionBase(AutoRegister)
@@ -114,11 +167,39 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 		CVarSDFDepthVizScale.GetValueOnRenderThread(), 0.0f, 0.0f, 0.0f);
 	PassParameters->DebugMode = CVarSDFDebug.GetValueOnRenderThread();
 	
+	// The LWC decision, made once, here, on purpose
+	//
+	// PreViewTranslation is a double-precision FVector and is roughly -CameraPosition
+	// Adding it on the CPU in double and casting the small result to float means the
+	// shader only ever handles translated-world floats,
+	// matching View.TranslatedWorldCameraOrigin and the ray built in SDFBuildRay
+	// Do this add in the shader instead and the sphere is correct near the origin and visibly wrong a few km out
+	// The failure mode the plan warns about, and one that a test map centred on 0,0,0 will never show
+	//
+	// Rung 7 changes the container (uniform -> per-view structured buffer)
+	// It does not change this convention, which is the point of paying for it now
+	const FVector SphereWorld(
+		CVarSDFSphereX.GetValueOnRenderThread(),
+		CVarSDFSphereY.GetValueOnRenderThread(),
+		CVarSDFSphereZ.GetValueOnRenderThread());
+
+	const FVector3f SphereTranslated =
+		FVector3f(SphereWorld + InView.ViewMatrices.GetPreViewTranslation());
+
+	PassParameters->SphereParams = FVector4f(
+		SphereTranslated, CVarSDFSphereRadius.GetValueOnRenderThread());
+
+	PassParameters->MarchParams = FVector4f(
+		CVarSDFMaxDist.GetValueOnRenderThread(),
+		CVarSDFStepScale.GetValueOnRenderThread(),
+		CVarSDFHitEpsMin.GetValueOnRenderThread(),
+		CVarSDFPixelEpsFrac.GetValueOnRenderThread());
+	
 	PassParameters->DebugParams = FVector4f(
 		CVarSDFErrorScale.GetValueOnRenderThread(),
 		CVarSDFRelErrorScale.GetValueOnRenderThread(),
 		CVarSDFTRange.GetValueOnRenderThread(),
-		0.0f);
+		CVarSDFStepsVisRange.GetValueOnRenderThread()); // .w was unused at rung 2
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FSDFRaymarchPS> PixelShader(ShaderMap);

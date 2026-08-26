@@ -18,6 +18,8 @@ public:
 		SHADER_PARAMETER(FVector4f, TestParams)
 		SHADER_PARAMETER(FVector4f, DepthVizParams)
 		SHADER_PARAMETER(FVector4f, DebugParams)
+		SHADER_PARAMETER(FVector4f, SphereParams)
+		SHADER_PARAMETER(FVector4f, MarchParams)
 		SHADER_PARAMETER(int32, DebugMode)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
