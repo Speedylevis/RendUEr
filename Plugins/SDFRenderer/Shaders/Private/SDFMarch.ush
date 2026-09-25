@@ -1,0 +1,65 @@
+#pragma once
+
+#include "/Plugin/SDFRenderer/Shared/SDFDebugModes.ush"
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFScene.ush"
+
+// Loop bound, so it stays a compile-time constant
+#define SDF_MAX_STEPS 255
+
+struct FSDFMarchResult
+{
+	int   StepCt;
+	int   Status;
+	float T;
+	int   Id; // -1 until rung 5, the field exists now so the struct never changes shape
+};
+
+// Prototype: max(HIT_EPS_MIN, t * PIXEL_EPS_FRAC / (FOCAL * iResolution.y))
+//
+// Rederived, not translated
+// The prototype's uv.y runs [-0.5,0.5] over the viewport height, but NDC is [-1,1]
+// Solving for the conversion using View.ViewToClip[1][1] shows that this version of the
+// equation is 2* that of the prototype
+float SDFHitEps(float T)
+{
+	float FocalY = View.ViewToClip[1][1];
+	return max(HitEpsMin, T * 2.0 * PixelEpsFrac / (FocalY * View.ViewSizeAndInvSize.y));
+}
+
+// [loop] on a 255-iteration body is insurance against the compiler deciding to unroll
+// It costs nothing here and it will matter a lot once rung 6 nests a primitive loop inside
+FSDFMarchResult SDFRayMarch(FSDFRay Ray, float TMax)
+{
+	FSDFMarchResult Res;
+	Res.T = 0.0; // MIN_DIST
+	Res.Id = -1;
+	Res.Status = MARCH_EXHAUST;
+
+	int Step = 0;
+
+	[loop]
+	for (Step = 0; Step < SDF_MAX_STEPS; Step++)
+	{
+		float D = SDFMap(Ray.Origin + Res.T * Ray.Direction);
+
+		if (D < SDFHitEps(Res.T))
+		{
+			Res.Status = MARCH_HIT;
+			break;
+		}
+
+		Res.T += D * StepScale;
+
+		if (Res.T > TMax)
+		{
+			Res.Status = MARCH_MISS;
+			break;
+		}
+	}
+
+	// Assigned after the loop so the counts match the prototype exactly:
+	// index-at-break on hit/miss, SDF_MAX_STEPS on exhaust
+	Res.StepCt = Step;
+	return Res;
+}

@@ -1,40 +1,6 @@
 ﻿#pragma once
 
-// The porting checklist, as an enum
-// These mirror the prototype's DBG_* values exactly so screenshots compare one-to-one
-// Anything not yet ported falls through to the stripe pattern
-#define DBG_DEFAULT   0
-#define DBG_STEPS_BW  1
-#define DBG_STEPS_C   2
-#define DBG_STATUS    3
-#define DBG_DEPTH     4
-#define DBG_PRIM      5
-#define DBG_NORMAL    6
-#define DBG_CALLS     7
-#define DBG_DRIFT     8
-#define DBG_FURNACE   9
-
-// Harness modes (Rung 1)
-// These are not part of the port and they never get replaced
-#define DBG_FLAT      90
-#define DBG_HEATMAP   91
-#define DBG_IDCOLOR   92
-#define DBG_SCREENUV  93
-
-// Rung 2: ray basis and depth conversion
-#define DBG_RAYDIR      94   // ray direction, encoded *0.5+0.5
-#define DBG_RECON       95   // |RO + RD*t - SvPositionToTranslatedWorld|, per axis
-#define DBG_RAY_T       97   // t along the ray, heatmap over r.SDF.TRange
-#define DBG_RECON_SPLIT 99   // red = along-ray error, green = perpendicular, both relative to t
-
-// Rung 3: march statuses, mirrored from prototype
-#define MARCH_HIT     0
-#define MARCH_MISS    1
-#define MARCH_EXHAUST 2
-
-// Rung 0's disc kept as a permanent harness mode
-// If everything else goes back, this answers "is the pass running at all"
-#define DBG_DISC 98
+#include "/Plugin/SDFRenderer/Shared/SDFDebugModes.ush"
 
 float3 StatusColor(int Status)
 {
@@ -47,17 +13,14 @@ float3 StatusColor(int Status)
 	return float3(1.0, 0.0, 1.0);
 }
 
-// Scale readout for the step-count views: N ticks == a range of 16 << (N-1)
-// Caller passes pixel coords measured from the bottom-left of the viewport,
-// because the prototype's fragCoord.y points up and SvPosition.y points down
-// fmod is safe here only because both operands are non-negative
-// the general Mod() helper the port needs arrives with the checkerboard at rung 5
-bool StepScaleTick(float2 ViewPixelFromBottom, float StepsRange)
+// Signed error, zero is BLACK and the sign picks the channel
+// Green = SDF nearer than the raster surface, red = SDF behind it
+// The black curve is therefore the intersection contour,
+// and where it lands is the whole rung-4 claim in one line of pixels
+float3 SignedDelta(float Delta, float Range)
 {
-	float Ticks = floor(log2(max(StepsRange, 1.0) / 16.0) + 0.5) + 1.0;
-	return ViewPixelFromBottom.y < 24.0
-		&& ViewPixelFromBottom.x < 24.0 * Ticks
-		&& fmod(ViewPixelFromBottom.x, 24.0) > 4.0;
+	float S = saturate(abs(Delta) / max(Range, 1e-3));
+	return float3(Delta < 0.0 ? S : 0.0, Delta > 0.0 ? S : 0.0, 0.0);
 }
 
 // clamp(x, 0, 1) -> saturate
@@ -68,15 +31,6 @@ float3 Heatmap(float t)
 	return saturate(float3(1.5 - abs(4.0 * t - 3.0),
 						   1.5 - abs(4.0 * t - 2.0),
 						   1.5 - abs(4.0 * t - 1.0)));
-}
-
-// Black at zero, so "correct" is unambiguous
-// Heatmap()'s cold end is blue, which is fine for step counts and wrong for error
-float3 ErrorRamp(float t)
-{
-	t = saturate(t);
-	float3 C = lerp(float3(0.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), saturate(t * 2.0));
-	return lerp(C, float3(1.0, 0.0, 0.0), saturate(t * 2.0 - 1.0));
 }
 
 // fract -> frac

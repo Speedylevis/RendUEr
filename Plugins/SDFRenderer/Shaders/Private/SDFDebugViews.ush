@@ -1,0 +1,223 @@
+#pragma once
+
+#include "/Plugin/SDFRenderer/Shared/SDFDebugModes.ush"
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
+#include "/Plugin/SDFRenderer/Private/SDFDebug.ush"
+
+// Every debug visualization, dispatched by mode
+
+// Returns true if the mode was handled (caller returns immediately, pixel is finished)
+// Returns false only for DBG_DEFAULT, falls through to payload in MainPS
+
+// OutColor and OutDepth are inout, not out
+// Caller seeds OutDepth with the scene's own DeviceZ
+// Not writing depth composites as pure overlay and leaves the original buffer intact
+
+bool SDFDebugView(
+	int Mode,
+	float2 SvPixelPos,
+	float DeviceZ,
+	FSDFRay Ray,
+	inout float4 OutColor,
+	inout float OutDepth)
+{
+	float2 ViewMin = View.ViewRectMin.xy;
+	float2 ViewPixel = SvPixelPos - ViewMin;
+	float2 UV = ViewPixel * View.ViewSizeAndInvSize.zw;
+	
+	switch (Mode)
+	{
+	case DBG_DEFAULT:
+		return false;
+		
+	case DBG_DISC:
+		{
+			// Original depth testing check preserved
+			float2 Center = ViewMin + View.ViewSizeAndInvSize.xy * 0.5;
+			if (length(SvPixelPos - Center) > TestDiscRadius)
+			{
+				discard;
+			}
+			
+			float V = saturate(ConvertFromDeviceZ(DeviceZ) / DepthVizScale);
+			OutColor = float4(0.0, V, 1.0 - V, 1.0);
+			OutDepth = ConvertToDeviceZ(TestDiscDepth);
+			return true;
+		}
+	
+	case DBG_FLAT:
+		OutColor = float4(1.0, 0.0, 1.0, 1.0);
+		return true;
+		
+	case DBG_HEATMAP:
+		OutColor = float4(Heatmap(UV.x), 1.0);
+		return true;
+		
+	case DBG_IDCOLOR:
+		OutColor = float4(IdColor(int(UV.x * 16.0)), 1.0);
+		return true;
+		
+	case DBG_SCREENUV:
+		OutColor = float4(UV, 0.0, 1.0);
+		return true;
+		
+	case DBG_RAYDIR:
+		OutColor = float4(Ray.Direction * 0.5 + 0.5, 1.0);
+		return true;
+		
+	case DBG_RECON:
+		{
+			float3 PRay, PRaster;
+			float T;
+			if (!SDFReconstruct(SvPixelPos, DeviceZ, Ray, PRay, PRaster, T))
+			{
+				OutColor = float4(NoGeometryMarker(SvPixelPos), 1.0);
+				return true;
+			}
+			OutColor = float4(abs(PRay - PRaster) * ErrorScale, 1.0);
+			return true;
+		}
+	
+	case DBG_RECON_SPLIT:
+		{
+			float3 PRay, PRaster;
+			float T;
+			if (!SDFReconstruct(SvPixelPos, DeviceZ, Ray, PRay, PRaster, T))
+			{
+				OutColor = float4(NoGeometryMarker(SvPixelPos), 1.0);
+				return true;
+			}
+			
+			float3 D = PRay - PRaster;
+			float Along = dot(D, Ray.Direction);
+			float3 Perp = D - Along * Ray.Direction;
+			
+			// Relative to t, so the threshold means the same thing at 5 m and at 500 m
+			float RelScale = RelErrorScale / max(T, 1.0);
+			
+			OutColor = float4(abs(Along) * RelScale, length(Perp) * RelScale, 0.0, 1.0);
+			return true;
+		}
+	
+	case DBG_RAY_T:
+		{
+			float3 PRay, PRaster;
+			float T;
+			if (!SDFReconstruct(SvPixelPos, DeviceZ, Ray, PRay, PRaster, T))
+			{
+				OutColor = float4(NoGeometryMarker(SvPixelPos), 1.0);
+				return true;
+			}
+			OutColor = float4(Heatmap(saturate(T / max(TRange, 1.0))), 1.0);
+			return true;
+		}
+	
+	case DBG_STEPS_BW:
+	case DBG_STEPS_C:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			
+			float StepsRange = max(StepsVisRange, 1.0);
+			float F = float(Res.StepCt) / StepsRange;
+			
+			float3 C = (Mode == DBG_STEPS_C) ? Heatmap(F) : float3(F, F, F);
+			
+			OutColor = float4(C, 1.0);
+			return true;
+		}
+	
+	case DBG_STATUS:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			OutColor = float4(StatusColor(Res.Status), 1.0);
+			return true;
+		}
+	
+	case DBG_DEPTH:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			
+			float Range = max(DepthVizScale, 1.0);
+			
+			bool bSDFInFront = false;
+			if (Res.Status == MARCH_HIT)
+			{
+				bSDFInFront = SDFDeviceZFromT(Ray, Res.T) >= DeviceZ;
+			}
+			
+			if (bSDFInFront)
+			{
+				OutColor = float4(Heatmap(saturate(SDFViewZFromT(Ray, Res.T) / Range)), 1.0);
+				return true;
+			}
+			
+			// Raster depth, same ramp, darkened
+			// One image, one scale, both producers:
+			// continuity of hue across the silhouette is the eyeball form of the encode test below
+			float SceneZ = (DeviceZ > 0.0) ? ConvertFromDeviceZ(DeviceZ) : Range;
+			OutColor = float4(Heatmap(saturate(SceneZ / Range)), 1.0);
+			return true;
+		}
+	
+	case DBG_DEPTH_DELTA:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			
+			// Let the raster scene show through where the SDF isn't,
+			// so the delta colors read against context instead of floating in a void
+			if (Res.Status != MARCH_HIT)
+			{
+				discard;
+			}
+			
+			// No raster surface behind this pixel means there is nothing to difference against
+			if (DeviceZ <= 0.0)
+			{
+				OutColor = float4(NoGeometryMarker(SvPixelPos), 1.0);
+				return true;
+			}
+			
+			// Deliberately does not write depth:
+			// this view reports the comparison the output merger is about to make,
+			// so it has to survive that comparison
+			float Delta = ConvertFromDeviceZ(DeviceZ) - SDFViewZFromT(Ray, Res.T);
+			OutColor = float4(SignedDelta(Delta, DepthDeltaRange), 1.0);
+			
+			return true;
+		}
+	
+	case DBG_VIEWZ:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			
+			if (Res.Status != MARCH_HIT)
+			{
+				discard;
+			}
+			
+			float3 P = Ray.Origin + Ray.Direction * Res.T;
+			
+			// Path A: the rung-4 formula, t scaled by the cosine to the view axis
+			float ViewZDot = SDFViewZFromT(Ray, Res.T);
+			
+			// Path B: transform the hit point into view space and read the forward component
+			// In UE's shader-side view space z is forward, which is NOT the same convention as
+			// View.ViewMatrix on the C++ side
+			float ViewZMat = mul(float4(P, 1.0), View.TranslatedWorldToView).z;
+			
+			float AbsErr = abs(ViewZDot - ViewZMat);
+			float RelErr = AbsErr / max(ViewZMat, 1e-4);
+			
+			// Reusing rung 2's gains:
+			// ErrorScale is r.SDF.ErrorScale (world units),
+			// RelErrorScale is r.SDF.RelErrorScale
+			OutColor = float4(AbsErr * ErrorScale, RelErr * RelErrorScale, 0.0, 1.0);
+			return true;
+		}
+	
+	default:
+		OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
+		return true;
+	}
+}

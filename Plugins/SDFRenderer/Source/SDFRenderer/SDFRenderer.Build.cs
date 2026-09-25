@@ -23,6 +23,7 @@ public class SDFRenderer : ModuleRules
         PrivateIncludePaths.AddRange(new string[]
 		{
 			Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Internal"),
+			Path.Combine(ModuleDirectory, "../../Shaders/Shared"),
 		});
     }
 }

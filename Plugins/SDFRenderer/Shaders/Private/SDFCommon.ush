@@ -1,0 +1,110 @@
+#pragma once
+
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Common.ush"
+
+Texture2D SceneDepthTexture;
+
+float4 SphereParams; // xyz: center in Translated World, w: radius
+
+float MaxDist;
+float StepScale;
+float HitEpsMin;
+float PixelEpsFrac;
+
+uint WriteDepth;
+float DepthDeltaRange;
+
+float ErrorScale;
+float RelErrorScale;
+float TRange;
+float StepsVisRange;
+float DepthVizScale;
+
+float TestDiscDepth;
+float TestDiscRadius;
+
+int DebugMode;
+
+struct FSDFRay
+{
+	float3 Origin;    // translated world space
+	float3 Direction; // unit, directions are identical in world and translated world
+};
+
+// Common.ush's SvPositionToScreenPosition, minus its trailing multiply by SvPosition.w
+// The engine helper premultiplies by W so callers can recover SceneDepth from .w
+// A fullscreen triangle gives SvPosition.w == 1, so the two agree here
+// but relying on that silently couples ray generation to whichever vertex shader happens to drive the pass,
+// and this is the one function in the port that must not have a hidden dependency
+float2 SDFScreenPosition(float2 SvPixelPos)
+{
+	float2 PixelPos = SvPixelPos - View.ViewRectMin.xy;
+	return (PixelPos * View.ViewSizeAndInvSize.zw - 0.5) * float2(2.0, -2.0);
+}
+
+FSDFRay SDFBuildRay(float2 SvPixelPos)
+{
+	FSDFRay Ray;
+	Ray.Origin = View.TranslatedWorldCameraOrigin;
+
+	float2 ScreenPos = SDFScreenPosition(SvPixelPos);
+	
+	// Any positive depth along this pixel's ray normalizes to the same direction,
+	// so this only conditions the homogeneous divide
+	// Mid-range, away from the near plane and away from 1/infinity,
+	// which under reversed-Z is where the divide is worst behaved
+	const float RefZ = 1000.0;
+
+	float4 H = mul(float4(ScreenPos * RefZ, RefZ, 1.0), View.ScreenToTranslatedWorld);
+
+	Ray.Direction = normalize(H.xyz / H.w - Ray.Origin);
+	return Ray;
+}
+
+// t is distance ALONG THE RAY
+// Device Z encodes distance along the VIEW AXIS
+// They differ by the cosine between the two, and RD and View.ViewForward are both unit,
+// so dot() is that cosine directly
+// This multiply is the entire content of the radial-gradient failure mode:
+// correct at screen center where the cosine is 1, increasingly wrong toward the edges
+float SDFViewZFromT(FSDFRay Ray, float T)
+{
+	return T * dot(Ray.Direction, View.ViewForward);
+}
+
+// ConvertToDeviceZ is the only step at this rung that rung 2 did not already exercise
+// saturate: a hit nearer than the near plane encodes above 1 under reversed-Z
+// The hardware clamps SV_Depth regardless, but clamping here means the debug views
+// show the same number the output merger will compare against, rather than a number
+// that only agrees with it most of the time
+float SDFDeviceZFromT(FSDFRay Ray, float T)
+{
+	return saturate(ConvertToDeviceZ(SDFViewZFromT(Ray, T)));
+}
+
+// Rebuilds this pixel's rasterized surface point two independent ways
+// Returns false where reversed-Z says there is no geometry (sky is exactly 0)
+bool SDFReconstruct(float2 SvPixelPos, float DeviceZ, FSDFRay Ray, out float3 PRay, out float3 PRaster, out float T)
+{
+	PRay    = 0.0;
+	PRaster = 0.0;
+	T       = 0.0;
+
+	if (DeviceZ <= 0.0)
+	{
+		return false;
+	}
+
+	// Unreal's answer goes through View.SVPositionToTranslatedWorld
+	// A different uniform from the one SDFBuildRay used, which is the whole point of the test
+	PRaster = SvPositionToTranslatedWorld(float4(SvPixelPos, DeviceZ, 1.0));
+
+	// ConvertFromDeviceZ returns distance along the view axis, not along the ray
+	// Dividing by the cosine between them is the step whose absence shows up as a
+	// radial gradient at rung 4
+	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
+	T = SceneDepth / dot(Ray.Direction, View.ViewForward);
+	PRay = Ray.Origin + Ray.Direction * T;
+	return true;
+}

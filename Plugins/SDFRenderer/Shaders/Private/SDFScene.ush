@@ -1,0 +1,15 @@
+#pragma once
+
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+
+float sdSphere(float3 P, float R)
+{
+	return length(P) - R;
+}
+
+// The one function rung 5 replaces
+// Everything below this line is written once and never touched again
+float SDFMap(float3 P)
+{
+	return sdSphere(P - SphereParams.xyz, SphereParams.w);
+}

@@ -1,0 +1,38 @@
+﻿#pragma once
+
+// Included by both C++ and HLSL
+// Preprocess defines only, anything else stops parsing in one language or the other
+
+/* Port Checklist */
+// Mirrors the prototype's DBG values exactly
+// Anything not yet ported falls through to the stripe pattern
+#define DBG_DEFAULT   0
+#define DBG_STEPS_BW  1
+#define DBG_STEPS_C   2
+#define DBG_STATUS    3
+#define DBG_DEPTH     4
+#define DBG_PRIM      5 // 5 and below not yet implemented
+#define DBG_NORMAL    6
+#define DBG_CALLS     7
+#define DBG_DRIFT     8
+#define DBG_FURNACE   9
+
+
+/* Harness Modes */
+// Not part of the port, never replaced
+#define DBG_DISC        10
+#define DBG_FLAT        11
+#define DBG_HEATMAP     12
+#define DBG_IDCOLOR     13
+#define DBG_SCREENUV    14
+#define DBG_RAYDIR      15
+#define DBG_RECON       16
+#define DBG_RAY_T       17
+#define DBG_RECON_SPLIT 18
+#define DBG_DEPTH_DELTA 19
+#define DBG_VIEWZ       20
+
+/* March Statuses */
+#define MARCH_HIT     0
+#define MARCH_MISS    1
+#define MARCH_EXHAUST 2

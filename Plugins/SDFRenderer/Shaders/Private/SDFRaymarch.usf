@@ -1,157 +1,14 @@
 #include "/Engine/Public/Platform.ush"
 #include "/Engine/Private/Common.ush"
+
+// Every .ush below has #pragma once and includes its own dependencies
+// This list is for readability, not load-bearing ordering
+#include "/Plugin/SDFRenderer/Shared/SDFDebugModes.ush"
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFScene.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
 #include "/Plugin/SDFRenderer/Private/SDFDebug.ush"
-
-Texture2D SceneDepthTexture;
-float4 TestParams;
-float4 DepthVizParams;
-float4 DebugParams; // x: abs error scale  y: rel error scale  z: t range  w: unused
-float4 SphereParams; // xyz: center in TRANSLATED world  w: radius
-float4 MarchParams;  // x: tMax  y: step scale  z: hit eps floor  w: pixel eps fraction
-int DebugMode;
-
-// Loop bound, so it stays a compile-time constant
-#define SDF_MAX_STEPS 255
-
-struct FSDFRay
-{
-	float3 Origin;    // translated world space
-	float3 Direction; // unit, directions are identical in world and translated world
-};
-
-struct FSDFMarchResult
-{
-	int   StepCt;
-	int   Status;
-	float T;
-	int   Id; // -1 until rung 5, the field exists now so the struct never changes shape
-};
-
-// Common.ush's SvPositionToScreenPosition, minus its trailing multiply by SvPosition.w
-// The engine helper premultiplies by W so callers can recover SceneDepth from .w
-// A fullscreen triangle gives SvPosition.w == 1, so the two agree here
-// but relying on that silently couples ray generation to whichever vertex shader happens to drive the pass,
-// and this is the one function in the port that must not have a hidden dependency
-float2 SDFScreenPosition(float2 SvPixelPos)
-{
-	float2 PixelPos = SvPixelPos - View.ViewRectMin.xy;
-	return (PixelPos * View.ViewSizeAndInvSize.zw - 0.5) * float2(2.0, -2.0);
-}
-
-FSDFRay SDFBuildRay(float2 SvPixelPos)
-{
-	FSDFRay Ray;
-	Ray.Origin = View.TranslatedWorldCameraOrigin;
-
-	float2 ScreenPos = SDFScreenPosition(SvPixelPos);
-	
-	// Any positive depth along this pixel's ray normalizes to the same direction,
-	// so this only conditions the homogeneous divide
-	// Mid-range, away from the near plane and away from 1/infinity,
-	// which under reversed-Z is where the divide is worst behaved
-	const float RefZ = 1000.0;
-
-	float4 H = mul(float4(ScreenPos * RefZ, RefZ, 1.0), View.ScreenToTranslatedWorld);
-
-	Ray.Direction = normalize(H.xyz / H.w - Ray.Origin);
-	return Ray;
-}
-
-// Rebuilds this pixel's rasterized surface point two independent ways
-// Returns false where reversed-Z says there is no geometry (sky is exactly 0)
-bool SDFReconstruct(float2 SvPixelPos, float DeviceZ, FSDFRay Ray, out float3 PRay, out float3 PRaster, out float T)
-{
-	PRay    = 0.0;
-	PRaster = 0.0;
-	T       = 0.0;
-
-	if (DeviceZ <= 0.0)
-	{
-		return false;
-	}
-
-	// Unreal's answer, goes through View.SVPositionToTranslatedWorld
-	// a different uniform from the one SDFBuildRay used, which is the whole point of the test
-	PRaster = SvPositionToTranslatedWorld(float4(SvPixelPos, DeviceZ, 1.0));
-
-	// ConvertFromDeviceZ returns distance along the view axis, not along the ray
-	// Dividing by the cosine between them is the step whose absence shows up as a
-	// radial gradient at rung 4
-	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
-	T = SceneDepth / dot(Ray.Direction, View.ViewForward);
-	PRay = Ray.Origin + Ray.Direction * T;
-	return true;
-}
-
-/* SCENE */
-
-float sdSphere(float3 P, float R)
-{
-	return length(P) - R;
-}
-
-// The one function rung 5 replaces
-// Everything below this line is written once and never touched again
-float SDFMap(float3 P)
-{
-	return sdSphere(P - SphereParams.xyz, SphereParams.w);
-}
-
-/* MARCH */
-
-// Prototype: max(HIT_EPS_MIN, t * PIXEL_EPS_FRAC / (FOCAL * iResolution.y))
-//
-// Rederived, not translated
-// The prototype's uv.y runs [-1,1] over the viewport height and FOCAL is the tangent scale on that axis,
-// which is exactly what NDC y and ViewToClip[1][1] are here
-// So one NDC unit is 1/FocalY of tangent, one pixel is 2/Height of NDC,
-// and PIXEL_EPS_FRAC keeps its meaning across the port
-//
-// ViewSizeAndInvSize is render resolution, so this tracks r.ScreenPercentage for free
-// Jitter lives in the ViewToClip translation row and does not disturb [1][1]
-// ViewToClipNoAA[1][1] is the same number if that ever needs proving
-float SDFHitEps(float T)
-{
-	float FocalY = View.ViewToClip[1][1];
-	return max(MarchParams.z, T * MarchParams.w / (FocalY * View.ViewSizeAndInvSize.y));
-}
-
-// [loop] on a 255-iteration body is insurance against the compiler deciding to unroll
-// It costs nothing here and it will matter a lot once rung 6 nests a primitive loop inside
-FSDFMarchResult SDFRayMarch(FSDFRay Ray, float TMax)
-{
-	FSDFMarchResult Res;
-	Res.T = 0.0; // MIN_DIST
-	Res.Id = -1;
-	Res.Status = MARCH_EXHAUST;
-
-	int Step = 0;
-
-	[loop]
-	for (Step = 0; Step < SDF_MAX_STEPS; Step++)
-	{
-		float D = SDFMap(Ray.Origin + Res.T * Ray.Direction);
-
-		if (D < SDFHitEps(Res.T))
-		{
-			Res.Status = MARCH_HIT;
-			break;
-		}
-
-		Res.T += D * MarchParams.y;
-
-		if (Res.T > TMax)
-		{
-			Res.Status = MARCH_MISS;
-			break;
-		}
-	}
-
-	// Assigned after the loop so the counts match the prototype exactly:
-	// index-at-break on hit/miss, SDF_MAX_STEPS on exhaust
-	Res.StepCt = Step;
-	return Res;
-}
+#include "/Plugin/SDFRenderer/Private/SDFDebugViews.ush"
 
 void MainPS(
 	float4 SvPosition : SV_POSITION,
@@ -174,151 +31,38 @@ void MainPS(
 	
 	FSDFRay Ray = SDFBuildRay(SvPosition.xy);
 	
-	// Rung 3 writes no depth of its own
-	// Writing back the value already there is a deliberate no-op:
-	// CF_GreaterEqual passes on equality, so the sphere composites as an OVERLAY
-	// and the depth buffer reaches post and TSR untouched
-	// Consequence: the SDF sphere draws in front of raster geometry regardless of where it actually is
-	// That is why the rung-3 green light is side-by-side and not intersecting
-	// Occlusion is rung 4's claim, and rung 4 replaces this line
+	// Default for every path that does not compute its own depth
+	// SV_Depth must be written on every non-discarding path or the value is undefined,
+	// and writing back what is already there passes CF_GreaterEqual on equality,
+	// so a mode that does not opt in composites as a pure overlay and leaves the buffer intact
+	OutColor = float4(0.0, 0.0, 0.0, 1.0);
 	OutDepth = DeviceZ;
-
-	/* Debug overlays */
-	if (DebugMode != DBG_DEFAULT)
+	
+	if (SDFDebugView(DebugMode, SvPosition.xy, DeviceZ, Ray, OutColor, OutDepth))
 	{
-		float2 ViewPixel = SvPosition.xy - ViewMin;
-		float2 UV = ViewPixel * View.ViewSizeAndInvSize.zw;
-
-		switch (DebugMode)
-		{
-		case DBG_FLAT:
-			OutColor = float4(1.0, 0.0, 1.0, 1.0);
-			return;
-
-		case DBG_HEATMAP:
-			OutColor = float4(Heatmap(UV.x), 1.0);
-			return;
-
-		case DBG_IDCOLOR:
-			OutColor = float4(IdColor(int(UV.x * 16.0)), 1.0);
-			return;
-
-		case DBG_SCREENUV:
-			OutColor = float4(UV, 0.0, 1.0);
-			return;
-			
-			
-		case DBG_RAYDIR:
-			OutColor = float4(Ray.Direction * 0.5 + 0.5, 1.0);
-			return;
-
-		case DBG_RECON:
-		{
-			float3 PRay, PRaster;
-			float  T;
-			if (!SDFReconstruct(SvPosition.xy, DeviceZ, Ray, PRay, PRaster, T))
-			{
-				OutColor = float4(NoGeometryMarker(SvPosition.xy), 1.0);
-				return;
-			}
-			OutColor = float4(abs(PRay - PRaster) * DebugParams.x, 1.0);
-			return;
-		}
-		
-		case DBG_RAY_T:
-		{
-			float3 PRay, PRaster;
-			float  T;
-			if (!SDFReconstruct(SvPosition.xy, DeviceZ, Ray, PRay, PRaster, T))
-			{
-				OutColor = float4(NoGeometryMarker(SvPosition.xy), 1.0);
-				return;
-			}
-			OutColor = float4(Heatmap(saturate(T / max(DebugParams.z, 1.0))), 1.0);
-			return;
-		}
-		
-		case DBG_RECON_SPLIT:
-		{
-			float3 PRay, PRaster;
-			float  T;
-			if (!SDFReconstruct(SvPosition.xy, DeviceZ, Ray, PRay, PRaster, T))
-			{
-				OutColor = float4(NoGeometryMarker(SvPosition.xy), 1.0);
-				return;
-			}
-
-			float3 D     = PRay - PRaster;
-			float  Along = dot(D, Ray.Direction);
-			float3 Perp  = D - Along * Ray.Direction;
-
-			// Relative to t, so the threshold means the same thing at 5 m and at 500 m
-			float RelScale = DebugParams.y / max(T, 1.0);
-
-			OutColor = float4(abs(Along) * RelScale, length(Perp) * RelScale, 0.0, 1.0);
-			return;
-		}
-		
-		case DBG_STEPS_BW:
-		case DBG_STEPS_C:
-		{
-			FSDFMarchResult Res = SDFRayMarch(Ray, MarchParams.x);
-
-			float StepsRange = max(DebugParams.w, 1.0);
-			float F = float(Res.StepCt) / StepsRange;
-
-			float3 C = (DebugMode == DBG_STEPS_C) ? Heatmap(F) : float3(F, F, F);
-
-			// Flip to bottom-left origin so the tick strip lands where the
-			// Shadertoy screenshots have it
-			float2 FromBottom = float2(ViewPixel.x, View.ViewSizeAndInvSize.y - ViewPixel.y);
-			if (StepScaleTick(FromBottom, StepsRange))
-			{
-				C = float3(1.0, 1.0, 1.0);
-			}
-
-			OutColor = float4(C, 1.0);
-			return;
-		}
-
-		case DBG_STATUS:
-		{
-			FSDFMarchResult Res = SDFRayMarch(Ray, MarchParams.x);
-			OutColor = float4(StatusColor(Res.Status), 1.0);
-			return;
-		}
-
-		case DBG_DISC:
-		{
-			// Rung 0's plumbing check, preserved
-			float2 Centre = ViewMin + View.ViewSizeAndInvSize.xy * 0.5;
-			if (length(SvPosition.xy - Centre) > TestParams.y)
-			{
-				discard;
-			}
-
-			float V = saturate(ConvertFromDeviceZ(DeviceZ) / DepthVizParams.x);
-			OutColor = float4(0.0, V, 1.0 - V, 1.0);
-			OutDepth = ConvertToDeviceZ(TestParams.x);
-			return;
-		}
-
-		default:
-			OutColor = float4(UnimplementedStripes(SvPosition.xy), 1.0);
-			return;
-		}
+		return;
 	}
 
-	/* Payload: rung 3, hit or miss, nothing else */
-	FSDFMarchResult Res = SDFRayMarch(Ray, MarchParams.x);
+	FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
 
-	// Exhaust discards too
-	// If exhaustion is ever happening it should be diagnosed through DBG_STATUS,
-	// not quietly shaded as if it were a surface
 	if (Res.Status != MARCH_HIT)
 	{
 		discard;
 	}
 
+	// r.SDF.WriteDepth 0 restores rung 3's overlay behavior
+	// That toggle is the A/B for the fog and DOF proof:
+	// flip it and the sphere should visibly leave the fog and snap into focus,
+	// which is what "SV_Depth is being consumed downstream" looks like as a before/after rather than an assertion
+	if (WriteDepth != 0)
+	{
+		OutDepth = SDFDeviceZFromT(Ray, Res.T);
+	}
+
+	// From here the hardware owns raster-occludes-SDF:
+	// CF_GreaterEqual against the stored value kills this pixel if the base pass put a surface in front,
+	// and color is never written
+	// Note what that costs - the march already ran to completion for a pixel that was always dead
+	// Clamping tMax by scene depth is rung 11, and this is the waste it recovers
 	OutColor = float4(1.0, 1.0, 1.0, 1.0);
 }

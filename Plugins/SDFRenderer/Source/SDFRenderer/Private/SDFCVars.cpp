@@ -1,0 +1,166 @@
+﻿#include "SDFCVars.h"
+#include "SDFDebugModes.ush"
+
+namespace SDFCVars
+{
+	/* DEBUG HELP TEXT */
+	// Mode numbers come from SDFDebugModes.h
+	
+	struct FSDFDebugModeInfo
+	{
+		int32 Mode;
+		const TCHAR* Desc;
+	};
+	
+	const FSDFDebugModeInfo GDebugModes[] = {
+		{ DBG_DEFAULT,		TEXT("default (payload)") },
+		{ DBG_STEPS_BW,	TEXT("step count, greyscale") },
+		{ DBG_STEPS_C,		TEXT("step count, heatmap") },
+		{ DBG_STATUS,		TEXT("march status") },
+		{ DBG_DEPTH,		TEXT("linear depth, SDF over raster") },
+		{ DBG_PRIM,		TEXT("primitive ID, [rung 5]") },
+		{ DBG_NORMAL,		TEXT("surface normal, [rung 8]") },
+		{ DBG_CALLS,		TEXT("total field evaluations, [rung 5]") },
+		{ DBG_DRIFT,		TEXT("map/mapShaded drift, [rung 9]") },
+		{ DBG_FURNACE,		TEXT("white furnace, [rung 9]") },
+		{ DBG_DISC,		TEXT("rung-0 test disc") },
+		{ DBG_FLAT,		TEXT("flat magenta)") },
+		{ DBG_HEATMAP,		TEXT("heatmap ramp") },
+		{ DBG_IDCOLOR,		TEXT("IdColor swatches") },
+		{ DBG_SCREENUV,	TEXT("screen UV") },
+		{ DBG_RAYDIR,		TEXT("ray direction") },
+		{ DBG_RECON,		TEXT("ray/raster reconstruction difference, per axis") },
+		{ DBG_RAY_T,		TEXT("t along ray") },
+		{ DBG_RECON_SPLIT,	TEXT("reconstruction diff, relative to t") },
+		{ DBG_DEPTH_DELTA,	TEXT("signed SDF-vs-scene depth") },
+		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") }
+	};
+	
+	FString BuildDebugHelp()
+	{
+		FString Help = TEXT("SDF pass debug visualization.\n");
+		for (const FSDFDebugModeInfo& Info : GDebugModes)
+		{
+			Help += FString::Printf(TEXT("%3d %s\n"), Info.Mode, Info.Desc);
+		}
+		return Help;
+	}
+	
+	static const FString GDebugHelp = BuildDebugHelp();
+	
+	/* PASS CONTROL */
+	
+	TAutoConsoleVariable<int32> Enable(
+		TEXT("r.SDF.Enable"), 1,
+		TEXT("Enable the SDF raymarching pass."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> Debug(
+		TEXT("r.SDF.Debug"), 0,
+		*GDebugHelp,
+		ECVF_RenderThreadSafe);
+	
+	/* SPHERE */
+	
+	TAutoConsoleVariable<float> SphereX(
+		TEXT("r.SDF.SphereX"), 0.0f,
+		TEXT("Test sphere center, world X."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> SphereY(
+		TEXT("r.SDF.SphereY"), 0.0f,
+		TEXT("Test sphere center, world Y."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> SphereZ(
+		TEXT("r.SDF.SphereZ"), 300.0f,
+		TEXT("Test sphere center, world Z."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> SphereRadius(
+		TEXT("r.SDF.SphereRadius"), 100.0f,
+		TEXT("Test sphere radius. Match the raster comparison mesh."),
+		ECVF_RenderThreadSafe);
+	
+	/* MARCH TUNING */
+	
+	TAutoConsoleVariable<float> MaxDist(
+		TEXT("r.SDF.MaxDist"), 10000.0f,
+		TEXT("Ray march tMax (uu). Scene-depth clamping replaces this at rung 11."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> StepScale(
+		TEXT("r.SDF.StepScale"), 1.0f,
+		TEXT("Multiplier on each safe step. 1.0 is conservative sphere-tracing bound."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> HitEpsMin(
+		TEXT("r.SDF.HitEpsMin"), 0.05f,
+		TEXT("World-unit floor on the hit epsilon, for geometry near the camera."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> PixelEpsFrac(
+		TEXT("r.SDF.PixelEpsFrac"), 0.5f,
+		TEXT("Hit epsilon as a fraction of the pixel footprint at t.\n")
+		TEXT("Crank to 50 and the silhouette should visibly erode\n")
+		TEXT("(live-wire test taht the projection term in SDFHitEps() is connected)."),
+		ECVF_RenderThreadSafe);
+	
+	/* DEPTH */
+	
+	TAutoConsoleVariable<int32> WriteDepth(
+		TEXT("r.SDF.WriteDepth"), 1,
+		TEXT("Write SV_Depth from the march result.\n")
+		TEXT("0 reverts to rung-3 overlay (no occlusion, depth buffer untouched)."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> DepthCopy(
+		TEXT("r.SDF.DepthCopy"), 1,
+		TEXT("Read scene depth through a full-res copy\n")
+		TEXT("instead of binding the same resource as SRV and DSV at the same time."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> DepthDeltaRange(
+		TEXT("r.SDF.DepthDeltaRange"), 100.0f,
+		TEXT("World units mapped to a saturated channel in signed depth-delta view"),
+		ECVF_RenderThreadSafe);
+	
+	/* DEBUG VIEW SCALING */
+	
+	TAutoConsoleVariable<float> ErrorScale(
+		TEXT("r.SDF.ErrorScale"), 100.0f,
+		TEXT("Amplification for the reconstruction difference views."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> RelErrorScale(
+		TEXT("r.SDF.RelErrorScale"), 100000.0f,
+		TEXT("Amplification for the relative reconstruction error view."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> TRange(
+		TEXT("r.SDF.Range"), 5000.0f,
+		TEXT("World units mapped to the top of the heatmap in t -along-ray view."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> StepsVisRange(
+		TEXT("r.SDF.StepsVisRange"), 30.0f,
+		TEXT("Step count mapped to the top of the step-count views."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> DepthVizScale(
+		TEXT("r.SDF.DepthVizScale"), 3000.0f,
+		TEXT("World units mapped to white in the depth visualization."),
+		ECVF_RenderThreadSafe);
+	
+	/* RUNG-0 TEST DISC */
+	
+	TAutoConsoleVariable<float> TestDiscDepth(
+		TEXT("r.SDF.TestDepth"), 500.0f,
+		TEXT("World-space depth of the test disc."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> TestDiscRadius(
+		TEXT("r.SDF.TestDiscRadius"), 200.0f,
+		TEXT("Radius of the test disc, in pixels."),
+		ECVF_RenderThreadSafe);
+}
