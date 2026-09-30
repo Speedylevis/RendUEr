@@ -216,6 +216,39 @@ bool SDFDebugView(
 			return true;
 		}
 	
+	case DBG_PRIM:
+		{
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			
+			if (Res.Status != MARCH_HIT)
+			{
+				OutColor = float4(0.0, 0.0, 0.0, 1.0);
+				return true;
+			}
+			
+			int Id;
+			SDFMapId(Ray.Origin + Ray.Direction * Res.T, Id);
+			OutColor = float4(IdColor(Id), 1.0);
+			
+			if (WriteDepth != 0)
+			{
+				OutDepth = SDFDeviceZFromT(Ray, Res.T);
+			}
+			return true;
+		}
+		
+	case DBG_CALLS:
+		{
+#if SDF_COUNT_MAP_CALLS
+			GSDFMapCalls = 0;
+			SDFRayMarch(Ray, MaxDist);
+			OutColor = float4(Heatmap(float(GSDFMapCalls) / max(CallsVisRange, 1.0)), 1.0);
+#else
+			OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
+#endif
+			return true;
+		}
+	
 	default:
 		OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
 		return true;

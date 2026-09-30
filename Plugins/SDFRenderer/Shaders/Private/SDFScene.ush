@@ -1,15 +1,143 @@
 #pragma once
 
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
 #include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMath.ush"
+#include "/Plugin/SDFRenderer/Private/SDFPrimitives.ush"
 
-float sdSphere(float3 P, float R)
+// Prototype's gMapCalls requires a live register and an add per evaluation
+// Set to 0 before taking Insights numbers
+#ifndef SDF_COUNT_MAP_CALLS
+#define SDF_COUNT_MAP_CALLS 0
+#endif
+
+#if SDF_COUNT_MAP_CALLS
+static uint GSDFMapCalls = 0;
+#endif
+
+// Recreation of initSceneAuthored() from the prototype as a showcase of shader functionality
+#define SDF_AUTHORED_PRIM_COUNT 14
+
+static const FSDFPrimitive GAuthoredPrims[SDF_AUTHORED_PRIM_COUNT] = {
+	// Struct = Position, Type, Rotation, Params, Op, BlendRadius, Flags, Pad
+	
+	// 0 - ground
+	{ float3(0, -100, 0), SDF_TYPE_PLANE, SDF_QUAT_IDENTITY, float4(0, 1, 0, 0),
+		SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_UNBOUNDED, 0 },
+	
+	// 1,2 - blend seam, k on prim 2 decides the fillet
+	{ float3(-380, 40, 150), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(120, 0, 0, 0),
+		SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	{ float3(-190, 0, 180), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(95, 0, 0, 0),
+		SDF_OP_UNION, 85.0, SDF_PRIM_FLAG_NONE, 0 },
+	
+	// 3 - rotated round box
+	{ float3(280, 70, 100), SDF_TYPE_BOX, float4(0.053000535, 0.265002676, 0.026500268, 0.962425198),
+		float4(150, 100, 120, 12), SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	
+	// 4 - hard cave
+	{ float3(180, 150, 30), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(85, 0, 0, 0),
+		SDF_OP_SUBTRACT, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+
+	// 5 - smooth cave
+	{ float3(400, 40, 190), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(70, 0, 0, 0),
+		SDF_OP_SUBTRACT, 35.0, SDF_PRIM_FLAG_NONE, 0 },
+	
+	// 6 - capsule
+	{ float3(-60, 60, -150), SDF_TYPE_CAPSULE, float4(0.0, 0.0, 0.479425539, 0.877582562),
+		float4(120, 45, 0, 0), SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	
+	// 7 - torus
+	{ float3(60, 70, -420), SDF_TYPE_TORUS, float4(0.533273887, 0.0, 0.106654777, 0.8391923202),
+		float4(130, 38, 0, 0), SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	
+	// 8,9,10,11 - roughness ramp, sitting on the floor
+	{ float3(-240, -45, 620), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(55, 0, 0, 0),
+		SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	{ float3(-80, -45, 620), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(55, 0, 0, 0),
+		SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	{ float3(80, -45, 620), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(55, 0, 0, 0),
+		SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	{ float3(240, -45, 620), SDF_TYPE_SPHERE, SDF_QUAT_IDENTITY, float4(55, 0, 0, 0),
+		SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	
+	// 12,13 - depth markers
+	{ float3(-520, 130, -1100), SDF_TYPE_BOX, float4(0.0, 0.149438132, 0.0, 0.988771078),
+		float4(120, 230, 120, 8), SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+	{ float3(460, 220, -2300), SDF_TYPE_BOX, float4(0.0, 0.342897807, 0.0, 0.939372713),
+		float4(160, 320, 160, 8), SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
+};
+
+// UE: left-handed, Z-up, X-forward, Y-right
+// Shadertoy: right-handed, Y-up, -Z-forward, X-right
+// Translate world space coordinates to allow directly porting shadertoy code:
+// proto.x = UE.Y (right)
+// proto.y = UE.Z (up)
+// proto.z = -UE.X (forward)
+float3 SDFTranslatedToScene(float3 P)
 {
-	return length(P) - R;
+	float3 L = P - SceneOrigin;
+	return float3(L.y, L.z, -L.x);
 }
 
-// The one function rung 5 replaces
-// Everything below this line is written once and never touched again
+// r.SDF.Ground 0 drops unbounded primitives (the ground plane)
+// prevents the SDF floor from conflicting with a raster floor at the same height
+bool SDFPrimActive(FSDFPrimitive Prim)
+{
+	return GroundEnable != 0 || (Prim.Flags & SDF_PRIM_FLAG_UNBOUNDED) == 0;
+}
+
 float SDFMap(float3 P)
 {
-	return sdSphere(P - SphereParams.xyz, SphereParams.w);
+#if SDF_COUNT_MAP_CALLS
+	GSDFMapCalls++;
+#endif
+	
+	if (SceneSelect == SDF_SCENE_TEST_SPHERE)
+	{
+		return sdSphere(P - SphereParams.xyz, SphereParams.w);
+	}
+	
+	float3 Q = SDFTranslatedToScene(P);
+	float D = 1e10;
+	
+	[loop]
+	for (int i = 0; i < SDF_AUTHORED_PRIM_COUNT; i++)
+	{
+		FSDFPrimitive Prim = GAuthoredPrims[i];
+		if (!SDFPrimActive(Prim)) { continue; }
+		
+		D = min(D, sdPrimitive(Q, Prim));
+	}
+	return D;
+}
+
+float SDFMapId(float3 P, out int Id)
+{
+	Id = -1;
+	
+	if (SceneSelect == SDF_SCENE_TEST_SPHERE)
+	{
+		Id = 0;
+		return sdSphere(P - SphereParams.xyz, SphereParams.w);
+	}
+	
+	float3 Q = SDFTranslatedToScene(P);
+	float D = 1e10;
+	
+	[loop]
+	for (int i = 0; i < SDF_AUTHORED_PRIM_COUNT; i++)
+	{
+		FSDFPrimitive Prim = GAuthoredPrims[i];
+		if (!SDFPrimActive(Prim)) { continue; }
+		
+		float Di = sdPrimitive(Q, Prim);
+		if (Di < D)
+		{
+			D = Di;
+			Id = i;
+		}
+	}
+	
+	return D;
 }

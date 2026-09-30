@@ -1,0 +1,24 @@
+﻿#pragma once
+
+// Included by both C++ and HLSL, same rules as SDFDebugModes.ush
+
+/* SHARED TYPE */
+#define SDF_TYPE_SPHERE   0
+#define SDF_TYPE_BOX      1
+#define SDF_TYPE_CAPSULE  2
+#define SDF_TYPE_TORUS    3
+#define SDF_TYPE_PLANE    4
+
+/* OPERATION TYPE */
+#define SDF_OP_UNION      0
+#define SDF_OP_SUBTRACT   1
+#define SDF_OP_INTERSECT  2
+#define SDF_OP_NONE       3
+
+/* PRIMITIVE FLAGS */
+#define SDF_PRIM_FLAG_NONE      0
+#define SDF_PRIM_FLAG_UNBOUNDED 1 // Infinite extent, never culled, excluded from scene bounds
+
+/* SCENE SELECTION */
+#define SDF_SCENE_TEST_SPHERE   0 // rung 3-4 CVar-driven sphere
+#define SDF_SCENE_AUTHORED      1 // initSceneAuthored() from prototype

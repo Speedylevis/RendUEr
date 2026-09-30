@@ -7,6 +7,11 @@ Texture2D SceneDepthTexture;
 
 float4 SphereParams; // xyz: center in Translated World, w: radius
 
+float3 SceneOrigin;
+int SceneSelect;
+int GroundEnable;
+float CallsVisRange;
+
 float MaxDist;
 float StepScale;
 float HitEpsMin;

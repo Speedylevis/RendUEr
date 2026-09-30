@@ -12,7 +12,7 @@ struct FSDFMarchResult
 	int   StepCt;
 	int   Status;
 	float T;
-	int   Id; // -1 until rung 5, the field exists now so the struct never changes shape
+	int   Id;
 };
 
 // Prototype: max(HIT_EPS_MIN, t * PIXEL_EPS_FRAC / (FOCAL * iResolution.y))

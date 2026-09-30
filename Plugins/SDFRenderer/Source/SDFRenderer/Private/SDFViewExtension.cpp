@@ -95,6 +95,17 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 
 	PassParameters->SphereParams = FVector4f(SphereTranslated, SDFCVars::SphereRadius.GetValueOnRenderThread());
 	
+	// Same LWC rule as the sphere, offset in doubles on the CPU and upload float
+	const FVector SceneWorldOrigin(
+		SDFCVars::SceneOriginX.GetValueOnRenderThread(),
+		SDFCVars::SceneOriginY.GetValueOnRenderThread(),
+		SDFCVars::SceneOriginZ.GetValueOnRenderThread());
+	
+	PassParameters->SceneOrigin = FVector3f(SceneWorldOrigin + InView.ViewMatrices.GetPreViewTranslation());
+	PassParameters->SceneSelect = SDFCVars::Scene.GetValueOnRenderThread();
+	PassParameters->GroundEnable = SDFCVars::Ground.GetValueOnRenderThread();
+	PassParameters->CallsVisRange = SDFCVars::CallsVisRange.GetValueOnRenderThread();
+	
 	PassParameters->MaxDist = SDFCVars::MaxDist.GetValueOnRenderThread();
 	PassParameters->StepScale = SDFCVars::StepScale.GetValueOnRenderThread();
 	PassParameters->HitEpsMin = SDFCVars::HitEpsMin.GetValueOnRenderThread();

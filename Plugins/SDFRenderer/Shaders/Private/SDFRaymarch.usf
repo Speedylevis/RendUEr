@@ -4,7 +4,10 @@
 // Every .ush below has #pragma once and includes its own dependencies
 // This list is for readability, not load-bearing ordering
 #include "/Plugin/SDFRenderer/Shared/SDFDebugModes.ush"
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
 #include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMath.ush"
+#include "/Plugin/SDFRenderer/Private/SDFPrimitives.ush"
 #include "/Plugin/SDFRenderer/Private/SDFScene.ush"
 #include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
 #include "/Plugin/SDFRenderer/Private/SDFDebug.ush"

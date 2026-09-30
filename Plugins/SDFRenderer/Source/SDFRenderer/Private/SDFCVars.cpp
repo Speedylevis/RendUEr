@@ -1,5 +1,6 @@
 ﻿#include "SDFCVars.h"
 #include "SDFDebugModes.ush"
+#include "SDFSceneTypes.ush"
 
 namespace SDFCVars
 {
@@ -33,7 +34,9 @@ namespace SDFCVars
 		{ DBG_RAY_T,		TEXT("t along ray") },
 		{ DBG_RECON_SPLIT,	TEXT("reconstruction diff, relative to t") },
 		{ DBG_DEPTH_DELTA,	TEXT("signed SDF-vs-scene depth") },
-		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") }
+		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") },
+		{ DBG_PRIM,		TEXT("primitive ID") },
+		{ DBG_CALLS,		TEXT("field evaluations") }
 	};
 	
 	FString BuildDebugHelp()
@@ -152,6 +155,11 @@ namespace SDFCVars
 		TEXT("World units mapped to white in the depth visualization."),
 		ECVF_RenderThreadSafe);
 	
+	TAutoConsoleVariable<float> CallsVisRange(
+		TEXT("r.SDF.CallsVisRange"), 100.0f,
+		TEXT("Field evaluation count mapped to the top of the DBG_CALLS heatmap."),
+		ECVF_RenderThreadSafe);
+	
 	/* RUNG-0 TEST DISC */
 	
 	TAutoConsoleVariable<float> TestDiscDepth(
@@ -162,5 +170,33 @@ namespace SDFCVars
 	TAutoConsoleVariable<float> TestDiscRadius(
 		TEXT("r.SDF.TestDiscRadius"), 200.0f,
 		TEXT("Radius of the test disc, in pixels."),
+		ECVF_RenderThreadSafe);
+	
+	/* SCENE */
+	TAutoConsoleVariable<int32> Scene(
+		TEXT("r.SDF.Scene"), SDF_SCENE_AUTHORED,
+		TEXT("0: rung-3/4 test sphere (r.SDF.Sphere*)\n")
+		TEXT("1: prototype authored scene"),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> SceneOriginX(
+		TEXT("r.SDF.SceneOriginX"), 0.0f,
+		TEXT("World X of the authored scene's origin."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> SceneOriginY(
+		TEXT("r.SDF.SceneOriginY"), 0.0f,
+		TEXT("World Y of the authored scene's origin."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> SceneOriginZ(
+		TEXT("r.SDF.SceneOriginZ"), 100.0f,
+		TEXT("World Z of the authored scene's origin."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> Ground(
+		TEXT("r.SDF.Ground"), 1,
+		TEXT("Include unbounded primitives (the ground plane).\n")
+		TEXT("0 avoids z-conflict with a raster floor at the same height."),
 		ECVF_RenderThreadSafe);
 }

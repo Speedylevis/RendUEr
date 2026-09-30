@@ -1,0 +1,29 @@
+﻿#pragma once
+
+// GLSL mod(x,y)=x-y*floor(x/y), result takes the sign of y
+// HLSL mod(x,y)=x-y*trunc(x/y), result takes the sign of x
+float SDFMod(float   X, float  Y) { return X - Y * floor(X / Y); }
+float2 SDFMod(float2 X, float2 Y) { return X - Y * floor(X / Y); }
+float3 SDFMod(float3 X, float3 Y) { return X - Y * floor(X / Y); }
+
+// Quaternions are (x,y,z,w)
+// Rotate V by unit quaternion Q
+// Assumes |Q|==1, don't normalize to avoid a sqrt in the hottest loop in the shader
+float3 SDFQuatRotate(float4 Q, float3 V)
+{
+	return V + 2.0 * cross(Q.xyz, cross(Q.xyz, V) + Q.w * V);
+}
+
+float4 SDFQuatConj(float4 Q)
+{
+	return float4(-Q.xyz, Q.w);
+}
+
+// Axis must be normalized
+float4 SDFQuatFromAxisAngle(float3 Axis, float Angle)
+{
+	float H = Angle * 0.5;
+	return float4(Axis * sin(H), cos(H));
+}
+
+#define SDF_QUAT_IDENTITY float4(0.0, 0.0, 0.0, 1.0)

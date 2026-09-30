@@ -42,9 +42,18 @@ namespace SDFCVars
 	extern TAutoConsoleVariable<float> TRange;
 	extern TAutoConsoleVariable<float> StepsVisRange;
 	extern TAutoConsoleVariable<float> DepthVizScale;
+	extern TAutoConsoleVariable<float> CallsVisRange;
 	
 	/* RUNG-0 TEST DISC */
 	
 	extern TAutoConsoleVariable<float> TestDiscDepth;
 	extern TAutoConsoleVariable<float> TestDiscRadius;
+	
+	/* SCENE */
+	// Origin authored in world space, pre-translated before upload
+	extern TAutoConsoleVariable<int32> Scene;
+	extern TAutoConsoleVariable<float> SceneOriginX;
+	extern TAutoConsoleVariable<float> SceneOriginY;
+	extern TAutoConsoleVariable<float> SceneOriginZ;
+	extern TAutoConsoleVariable<int32> Ground;
 }

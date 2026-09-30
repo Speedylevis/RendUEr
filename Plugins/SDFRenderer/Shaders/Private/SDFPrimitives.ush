@@ -1,0 +1,66 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMath.ush"
+
+struct FSDFPrimitive
+{
+	float3	Position;
+	int		Type;
+	float4	Rotation;
+	float4	Params;
+	int		Op;
+	float	BlendRadius;
+	int		Flags;
+	int		Pad;
+};
+
+float sdSphere(float3 P, float R)
+{
+	return length(P) - R;
+}
+
+float sdRoundBox(float3 P, float3 B, float R)
+{
+	float3 Q = abs(P) - B + R;
+	return length(max(Q, 0.0)) + min(max(Q.x, max(Q.y, Q.z)), 0.0) - R;
+}
+
+float sdCapsule(float3 P, float H, float R)
+{
+	P.y -= clamp(P.y, -H, H);
+	return length(P) - R;
+}
+
+float sdTorus(float3 P, float2 T)
+{
+	float2 Q = float2(length(P.xz) - T.x, P.y);
+	return length(Q) - T.y;
+}
+
+float sdPlane(float3 P, float3 N)
+{
+	return dot(P, N);
+}
+
+float sdPrimitive(float3 P, FSDFPrimitive Prim)
+{
+	float3 Q = P - Prim.Position;
+	
+	// Sphere is rotation-invariant
+	if (Prim.Type != SDF_TYPE_SPHERE)
+	{
+		Q = SDFQuatRotate(SDFQuatConj(Prim.Rotation), Q);
+	}
+
+	switch (Prim.Type)
+	{
+	case SDF_TYPE_SPHERE:	return sdSphere(Q, Prim.Params.x);
+	case SDF_TYPE_BOX:		return sdRoundBox(Q, Prim.Params.xyz, Prim.Params.w);
+	case SDF_TYPE_CAPSULE:	return sdCapsule(Q, Prim.Params.x, Prim.Params.y);
+	case SDF_TYPE_TORUS:	return sdTorus(Q, Prim.Params.xy);
+	case SDF_TYPE_PLANE:	return sdPlane(Q, Prim.Params.xyz);
+	}
+	
+	return 1e10;
+}
