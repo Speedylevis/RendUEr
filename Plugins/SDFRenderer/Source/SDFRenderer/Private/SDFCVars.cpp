@@ -19,9 +19,9 @@ namespace SDFCVars
 		{ DBG_STEPS_C,		TEXT("step count, heatmap") },
 		{ DBG_STATUS,		TEXT("march status") },
 		{ DBG_DEPTH,		TEXT("linear depth, SDF over raster") },
-		{ DBG_PRIM,		TEXT("primitive ID, [rung 5]") },
+		{ DBG_PRIM,		TEXT("primitive ID") },
 		{ DBG_NORMAL,		TEXT("surface normal, [rung 8]") },
-		{ DBG_CALLS,		TEXT("total field evaluations, [rung 5]") },
+		{ DBG_CALLS,		TEXT("total field evaluations") },
 		{ DBG_DRIFT,		TEXT("map/mapShaded drift, [rung 9]") },
 		{ DBG_FURNACE,		TEXT("white furnace, [rung 9]") },
 		{ DBG_DISC,		TEXT("rung-0 test disc") },
@@ -35,8 +35,7 @@ namespace SDFCVars
 		{ DBG_RECON_SPLIT,	TEXT("reconstruction diff, relative to t") },
 		{ DBG_DEPTH_DELTA,	TEXT("signed SDF-vs-scene depth") },
 		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") },
-		{ DBG_PRIM,		TEXT("primitive ID") },
-		{ DBG_CALLS,		TEXT("field evaluations") }
+		{ DBG_CSG,			TEXT("cutter check")}
 	};
 	
 	FString BuildDebugHelp()
@@ -198,5 +197,17 @@ namespace SDFCVars
 		TEXT("r.SDF.Ground"), 1,
 		TEXT("Include unbounded primitives (the ground plane).\n")
 		TEXT("0 avoids z-conflict with a raster floor at the same height."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> CSG(
+		TEXT("r.SDF.CSG"), 1,
+		TEXT("1: apply each primitive's op (union / subtract / intersect).\n")
+		TEXT("0: promote every op to union, so the cutters render solid (rung 5)."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> BlendScale(
+		TEXT("r.SDF.BlendScale"), 1.0f,
+		TEXT("Multiplier on primitive's blend radius.\n")
+		TEXT("0 forces hard CSG everywhere, >1 widens fillets. Clamped >= 0"),
 		ECVF_RenderThreadSafe);
 }

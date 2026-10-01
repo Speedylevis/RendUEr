@@ -3,6 +3,7 @@
 #include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
 #include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
 #include "/Plugin/SDFRenderer/Private/SDFMath.ush"
+#include "/Plugin/SDFRenderer/Private/SDFOps.ush"
 #include "/Plugin/SDFRenderer/Private/SDFPrimitives.ush"
 
 // Prototype's gMapCalls requires a live register and an add per evaluation
@@ -87,6 +88,18 @@ bool SDFPrimActive(FSDFPrimitive Prim)
 	return GroundEnable != 0 || (Prim.Flags & SDF_PRIM_FLAG_UNBOUNDED) == 0;
 }
 
+// r.SDF.CSG 0 promotes every union to op (matches rung 5 implementation)
+int SDFEffectiveOp(FSDFPrimitive Prim)
+{
+	return (CSGEnable != 0 || Prim.Op == SDF_OP_NONE) ? Prim.Op : SDF_OP_UNION;
+}
+
+// r.SDF.BlendScale 0 forces hard CSG everywhere
+float SDFEffectiveBlend(FSDFPrimitive Prim)
+{
+	return Prim.BlendRadius * BlendScale;
+}
+
 float SDFMap(float3 P)
 {
 #if SDF_COUNT_MAP_CALLS
@@ -107,11 +120,14 @@ float SDFMap(float3 P)
 		FSDFPrimitive Prim = GAuthoredPrims[i];
 		if (!SDFPrimActive(Prim)) { continue; }
 		
-		D = min(D, sdPrimitive(Q, Prim));
+		SDFApplyOp(D, sdPrimitive(Q, Prim), SDFEffectiveOp(Prim), SDFEffectiveBlend(Prim));
 	}
 	return D;
 }
 
+// Prototype mapShaded's id rule, not nearest-primitive:
+// Only a union can take ownership, and only where it dominates the blend (H < 0.5)
+// Carved walls keep the host's id, so the cutters can never appear in DBG_PRIM
 float SDFMapId(float3 P, out int Id)
 {
 	Id = -1;
@@ -131,13 +147,43 @@ float SDFMapId(float3 P, out int Id)
 		FSDFPrimitive Prim = GAuthoredPrims[i];
 		if (!SDFPrimActive(Prim)) { continue; }
 		
-		float Di = sdPrimitive(Q, Prim);
-		if (Di < D)
-		{
-			D = Di;
-			Id = i;
-		}
+		float H = SDFApplyOp(D, sdPrimitive(Q, Prim), SDFEffectiveOp(Prim), SDFEffectiveBlend(Prim));
+		if (H < 0.5) { Id = i; }
 	}
 	
 	return D;
+}
+
+/* RUNG 6 CUTTER CHECK */
+#define SDF_CUTTER_CLEAR   0 // nowhere near a cutter
+#define SDF_CUTTER_WALL    1 // on a carved wall (expected)
+#define SDF_CUTTER_VISIBLE 2 // a cutter is visible (failure)
+
+int SDFClassifyCutters(float3 P, int Id, float Eps)
+{
+	if (SceneSelect == SDF_SCENE_TEST_SPHERE) { return SDF_CUTTER_CLEAR; }
+	
+	if (Id >= 0 && GAuthoredPrims[Id].Op == SDF_OP_SUBTRACT) { return SDF_CUTTER_VISIBLE; }
+	
+	float3 Q = SDFTranslatedToScene(P);
+	int Result = SDF_CUTTER_CLEAR;
+	
+	[loop]
+	for (int i = 0; i < SDF_AUTHORED_PRIM_COUNT; i++)
+	{
+		FSDFPrimitive Prim = GAuthoredPrims[i];
+		if (Prim.Op != SDF_OP_SUBTRACT || !SDFPrimActive(Prim)) { continue; }
+		
+		float Di = sdPrimitive(Q, Prim);
+		
+		// A correct hit satisfies max(D, -Di) < Eps, so Di > -Eps
+		// 2x margin absorbs StepScale > 1 overshoot
+		if (CSGEnable != 0 && Di < -2.0 * Eps) { return SDF_CUTTER_VISIBLE; }
+		
+		// smax only ever pushes the carved surface outward
+		// by at most K/4 (at H = 0.5)
+		float Band = 0.25 * SDFEffectiveBlend(Prim) + 2.0 * Eps;
+		if (Di < Band) { Result = SDF_CUTTER_WALL; }
+	}
+	return Result;
 }

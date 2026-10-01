@@ -1,0 +1,54 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
+
+// Blend radii at or below this are hard ops
+// Same threshold as the prototype's k > 1e-4, and the guard for the /K in SDFSminH
+#define SDF_SOFT_EPS 1e-4
+
+// Polynomial smooth min, mix function
+// H: 1 -> A dominates, 0 -> B dominates, 0.5 -> mid-fillet
+// lerp(B, A, H) == GLSL mix(b, a, h)
+float SDFSMinH(float A, float B, float K, out float H)
+{
+	H = saturate(0.5 + 0.5 * (B - A) / K);
+	return lerp(B, A, H) - K * H * (1.0 - H);
+}
+
+float SDFSmin(float A, float B, float K) { float H; return SDFSMinH(A, B, K, H); }
+float SDFSMax(float A, float B, float K) { float H; return -SDFSMinH(-A, -B, K, H); }
+
+// Folds one primitive into the cumulative distance D
+// SDFMap ignores the return, compiler should strip it
+// SDFMapId now (will be mapShaded later) consumes H
+// One fold for every caller means map and mapShaded can't diverge on distance
+float SDFApplyOp(inout float D, float Di, int Op, float K)
+{
+	const bool bSoft = K > SDF_SOFT_EPS;
+	float H = 1.0;
+	
+	switch (Op)
+	{
+	case SDF_OP_UNION:
+		if (bSoft)  { D = SDFSMinH(D, Di, K, H); }
+		else
+		{
+			H = (Di < D) ? 0.0 : 1.0;
+			D = min(D, Di);
+		}
+		break;
+		
+	case SDF_OP_SUBTRACT:
+		D = bSoft ? SDFSMax(D, -Di, K) : max(D, -Di);
+		break;
+		
+	case SDF_OP_INTERSECT:
+		D = bSoft ? SDFSMax(D, Di, K) : max(D, Di);
+		break;
+		
+	default: // SDF_OP_NONE contributes nothing
+		break;
+	}
+	
+	return H;
+}

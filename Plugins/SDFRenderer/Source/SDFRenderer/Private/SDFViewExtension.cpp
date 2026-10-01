@@ -105,6 +105,9 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	PassParameters->SceneSelect = SDFCVars::Scene.GetValueOnRenderThread();
 	PassParameters->GroundEnable = SDFCVars::Ground.GetValueOnRenderThread();
 	PassParameters->CallsVisRange = SDFCVars::CallsVisRange.GetValueOnRenderThread();
+	PassParameters->CSGEnable = SDFCVars::CSG.GetValueOnRenderThread();
+	// Clamp >= 0 because a negative K flips smin into smax and prevents the /K guard from working
+	PassParameters->BlendScale = FMath::Max(0.0f, SDFCVars::BlendScale.GetValueOnRenderThread());
 	
 	PassParameters->MaxDist = SDFCVars::MaxDist.GetValueOnRenderThread();
 	PassParameters->StepScale = SDFCVars::StepScale.GetValueOnRenderThread();

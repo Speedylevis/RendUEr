@@ -29,6 +29,9 @@ float DepthVizScale;
 float TestDiscDepth;
 float TestDiscRadius;
 
+int CSGEnable;
+float BlendScale;
+
 int DebugMode;
 
 struct FSDFRay

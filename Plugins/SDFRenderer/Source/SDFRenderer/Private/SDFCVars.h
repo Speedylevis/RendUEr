@@ -56,4 +56,6 @@ namespace SDFCVars
 	extern TAutoConsoleVariable<float> SceneOriginY;
 	extern TAutoConsoleVariable<float> SceneOriginZ;
 	extern TAutoConsoleVariable<int32> Ground;
+	extern TAutoConsoleVariable<int32> CSG;
+	extern TAutoConsoleVariable<float> BlendScale;
 }

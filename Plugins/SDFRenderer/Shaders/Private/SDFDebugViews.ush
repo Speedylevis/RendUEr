@@ -249,6 +249,34 @@ bool SDFDebugView(
 			return true;
 		}
 	
+	case DBG_CSG:
+		{
+			// magenta = cutter visible (failure)
+			// cyan    = carved wall    (expected)
+			// dim id  = everything else
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			
+			if (Res.Status != MARCH_HIT) { discard; }
+			
+			float3 P = Ray.Origin + Ray.Direction * Res.T;
+			
+			int Id;
+			SDFMapId(P, Id);
+			
+			int Class = SDFClassifyCutters(P, Id, SDFHitEps(Res.T));
+			
+			// Dimmed so no IdColor hue can be mistaken for the magenta flag
+			float3 Col = IdColor(Id) * 0.3;
+			if (Class == SDF_CUTTER_WALL)    { Col = float3(0.0, 1.0, 1.0); }
+			if (Class == SDF_CUTTER_VISIBLE) { Col = float3(1.0, 0.0, 1.0); }
+			
+			OutColor = float4(Col, 1.0);
+			
+			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			
+			return true;
+		}
+	
 	default:
 		OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
 		return true;
