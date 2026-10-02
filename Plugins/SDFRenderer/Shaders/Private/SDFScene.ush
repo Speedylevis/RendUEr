@@ -16,10 +16,23 @@
 static uint GSDFMapCalls = 0;
 #endif
 
-// Recreation of initSceneAuthored() from the prototype as a showcase of shader functionality
-#define SDF_AUTHORED_PRIM_COUNT 14
+// The scene now comes from the CPU
+// C++ Mirror: FSDFPrimitive in Source/SDFRenderer/Public/SDFPrimitive.h
+StructuredBuffer<FSDFPrimitive> SDFPrimitives;
+uint SDFPrimCount; // buffer length, matches the prototypes primCount
 
-static const FSDFPrimitive GAuthoredPrims[SDF_AUTHORED_PRIM_COUNT] = {
+// R6 static array kept for DBG_PRIMBUF diffs
+// Nothing on the render path reads it
+// Set to 0 once R7 is verified
+#ifndef SDF_REFERENCE_PRIMS
+#define SDF_REFERENCE_PRIMS 0
+#endif
+
+#if SDF_REFERENCE_PRIMS
+#define SDF_REFERENCE_PRIM_COUNT 14
+#define SDF_PRIM_FIELD_COUNT 8
+
+static const FSDFPrimitive GReferencePrims[SDF_REFERENCE_PRIM_COUNT] = {
 	// Struct = Position, Type, Rotation, Params, Op, BlendRadius, Flags, Pad
 	
 	// 0 - ground
@@ -69,6 +82,31 @@ static const FSDFPrimitive GAuthoredPrims[SDF_AUTHORED_PRIM_COUNT] = {
 		float4(160, 320, 160, 8), SDF_OP_UNION, 0.0, SDF_PRIM_FLAG_NONE, 0 },
 };
 
+// Bitwise, not ==
+// So -0 and +0 or a 1-ulp literal-parsing difference still show up
+bool SDFBitsEqual(float A, float B) { return asuint(A) == asuint(B); }
+bool SDFBitsEqual(float3 A, float3 B) { return all(asuint(A) == asuint(B)); }
+bool SDFBitsEqual(float4 A, float4 B) { return all(asuint(A) == asuint(B)); }
+
+// Field index follows declaration order, which is also byte order
+bool SDFPrimFieldMatches(FSDFPrimitive A, FSDFPrimitive B, int Field)
+{
+	switch (Field)
+	{
+	case 0: return SDFBitsEqual(A.Position, B.Position);
+	case 1: return A.Type == B.Type;
+	case 2: return SDFBitsEqual(A.Rotation, B.Rotation);
+	case 3: return SDFBitsEqual(A.Params, B.Params);
+	case 4: return A.Op == B.Op;
+	case 5: return SDFBitsEqual(A.BlendRadius, B.BlendRadius);
+	case 6: return A.Flags == B.Flags;
+	case 7: return A.Pad == B.Pad;
+	}
+	return false;
+}
+#endif // SDF_REFERENCE_PRIMS
+
+
 // UE: left-handed, Z-up, X-forward, Y-right
 // Shadertoy: right-handed, Y-up, -Z-forward, X-right
 // Translate world space coordinates to allow directly porting shadertoy code:
@@ -115,9 +153,9 @@ float SDFMap(float3 P)
 	float D = 1e10;
 	
 	[loop]
-	for (int i = 0; i < SDF_AUTHORED_PRIM_COUNT; i++)
+	for (int i = 0; i < SDFPrimCount; i++)
 	{
-		FSDFPrimitive Prim = GAuthoredPrims[i];
+		FSDFPrimitive Prim = SDFPrimitives[i];
 		if (!SDFPrimActive(Prim)) { continue; }
 		
 		SDFApplyOp(D, sdPrimitive(Q, Prim), SDFEffectiveOp(Prim), SDFEffectiveBlend(Prim));
@@ -142,9 +180,9 @@ float SDFMapId(float3 P, out int Id)
 	float D = 1e10;
 	
 	[loop]
-	for (int i = 0; i < SDF_AUTHORED_PRIM_COUNT; i++)
+	for (int i = 0; i < SDFPrimCount; i++)
 	{
-		FSDFPrimitive Prim = GAuthoredPrims[i];
+		FSDFPrimitive Prim = SDFPrimitives[i];
 		if (!SDFPrimActive(Prim)) { continue; }
 		
 		float H = SDFApplyOp(D, sdPrimitive(Q, Prim), SDFEffectiveOp(Prim), SDFEffectiveBlend(Prim));
@@ -163,15 +201,15 @@ int SDFClassifyCutters(float3 P, int Id, float Eps)
 {
 	if (SceneSelect == SDF_SCENE_TEST_SPHERE) { return SDF_CUTTER_CLEAR; }
 	
-	if (Id >= 0 && GAuthoredPrims[Id].Op == SDF_OP_SUBTRACT) { return SDF_CUTTER_VISIBLE; }
+	if (Id >= 0 && SDFPrimitives[Id].Op == SDF_OP_SUBTRACT) { return SDF_CUTTER_VISIBLE; }
 	
 	float3 Q = SDFTranslatedToScene(P);
 	int Result = SDF_CUTTER_CLEAR;
 	
 	[loop]
-	for (int i = 0; i < SDF_AUTHORED_PRIM_COUNT; i++)
+	for (int i = 0; i < SDFPrimCount; i++)
 	{
-		FSDFPrimitive Prim = GAuthoredPrims[i];
+		FSDFPrimitive Prim = SDFPrimitives[i];
 		if (Prim.Op != SDF_OP_SUBTRACT || !SDFPrimActive(Prim)) { continue; }
 		
 		float Di = sdPrimitive(Q, Prim);

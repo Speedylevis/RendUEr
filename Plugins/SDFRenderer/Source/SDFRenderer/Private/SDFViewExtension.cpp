@@ -6,11 +6,47 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "PixelShaderUtils.h"
+#include "../../Source/SDFRenderer/Public/SDFPrimitive.h"
+#include "SDFAuthoredScene.h"
 #include "PostProcess/PostProcessInputs.h"
 
 // Registers a named bucket that `stat gpu` and Insights both report against
 DECLARE_GPU_STAT_NAMED(SDFRaymarch, TEXT("SDF Raymarch"));
 DECLARE_GPU_STAT_NAMED(SDFDepthCopy, TEXT("SDF Depth Copy"));
+
+namespace
+{
+	FRDGBufferSRVRef CreatePrimitiveSRV(FRDGBuilder& GraphBuilder, uint32& OutPrimCount)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SDF_UploadPrimitives);
+		
+		TArray<FSDFPrimitive> Prims;
+		SDFAuthoredScene::BuildFrameList(
+			Prims,
+			SDFCVars::NudgePrim.GetValueOnRenderThread(),
+			SDFCVars::NudgeX.GetValueOnRenderThread());
+		
+		OutPrimCount = static_cast<uint32>(Prims.Num());
+		
+		// RDG rejects zero-sized buffers
+		// The shader loops on SDFPrimCount, so this element is never ead
+		if (Prims.IsEmpty()) { Prims.AddZeroed(); }
+		
+		// ERDGInitialDataFlags::None
+		// RDG copies into its own allocator, so the local array can die here
+		FRDGBufferRef Buffer = CreateStructuredBuffer(
+			GraphBuilder,
+			TEXT("SDF.Primitives"), // the name to look for in RenderDoc
+			sizeof(FSDFPrimitive),
+			Prims.Num(),
+			Prims.GetData(),
+			Prims.Num() * sizeof(FSDFPrimitive),
+			ERDGInitialDataFlags::None);
+		
+		return GraphBuilder.CreateSRV(Buffer);
+	}
+}
+
 
 FSDFViewExtension::FSDFViewExtension(const FAutoRegister& AutoRegister)
 	: FSceneViewExtensionBase(AutoRegister)
@@ -63,6 +99,9 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 		DepthForSRV = DepthCopy;
 	}
 
+	uint32 PrimCount = 0;
+	FRDGBufferSRVRef PrimitivesSRV = CreatePrimitiveSRV(GraphBuilder, PrimCount);
+	
 	//RDG_GPU_STAT_SCOPE deprecated, combine event and stat scope into single statement:
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SDFRaymarch, "SDFRaymarch");
 
@@ -121,6 +160,9 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	
 	PassParameters->DepthDeltaRange = SDFCVars::DepthDeltaRange.GetValueOnRenderThread();
 	PassParameters->WriteDepth = SDFCVars::WriteDepth.GetValueOnRenderThread();
+	
+	PassParameters->SDFPrimitives = PrimitivesSRV;
+	PassParameters->SDFPrimCount = PrimCount;
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FSDFRaymarchPS> PixelShader(ShaderMap);

@@ -58,4 +58,9 @@ namespace SDFCVars
 	extern TAutoConsoleVariable<int32> Ground;
 	extern TAutoConsoleVariable<int32> CSG;
 	extern TAutoConsoleVariable<float> BlendScale;
+	
+	/* PRIMITIVE BUFFER */
+	// Liveness test: slide on primitive along scene X after hte CPU list is built
+	extern TAutoConsoleVariable<int32> NudgePrim;
+	extern TAutoConsoleVariable<float> NudgeX;
 }

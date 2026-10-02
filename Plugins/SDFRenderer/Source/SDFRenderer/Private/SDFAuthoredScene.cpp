@@ -1,0 +1,153 @@
+﻿#include "SDFAuthoredScene.h"
+#include "SDFCVars.h"
+#include "Hal/IConsoleManager.h"
+
+namespace
+{
+	FVector4f QuatIdentity() { return FVector4f(0.0f, 0.0f, 0.0f, 1.0f); }
+	
+	// POD classes do not have constructors or destructors
+	// Every field is set explicitly (Pad included)
+	// No uninitialized bytes ever reach the GPU or the bitwise compare
+	FSDFPrimitive MakePrim(const FVector3f& Position, int32 Type, const FVector4f& Rotation,
+		const FVector4f& Params, int32 Op, float BlendRadius, int32 Flags)
+	{
+		FSDFPrimitive P;
+		P.Position = Position;
+		P.Type = Type;
+		P.Rotation = Rotation;
+		P.Params = Params;
+		P.Op = Op;
+		P.BlendRadius = BlendRadius;
+		P.Flags = Flags;
+		P.Pad = 0;
+		return P;
+	}
+	
+	// Literal-for-literal copy of GReferencePrims in SDFScene.ush, change both or neither
+	// DBG_PRIMBUF compares the two bit for bit
+	TArray<FSDFPrimitive> BuildAuthored()
+	{
+		return {
+			// 0 - Ground
+			MakePrim(FVector3f(0, -100, 0), SDF_TYPE_PLANE, QuatIdentity(),
+				FVector4f(0,1,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_UNBOUNDED),
+			
+			// 1,2 - blend seam, k on prim 2 decides fillet
+			MakePrim(FVector3f(-380,40,150), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(120,0,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			MakePrim(FVector3f(-190,0,180), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(95,0,0,0), SDF_OP_UNION, 85.0,
+				SDF_PRIM_FLAG_NONE),
+			
+			// 3 - rotated round box
+			MakePrim(FVector3f(280,70,100), SDF_TYPE_BOX,
+				FVector4f(0.053000535f, 0.265002676f, 0.026500268f, 0.962425198f),
+				FVector4f(150,100,120,12), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			
+			// 4 - hard cave
+			MakePrim(FVector3f(180,150,30), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(85,0,0,0), SDF_OP_SUBTRACT, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			
+			// 5 - smooth cave
+			MakePrim(FVector3f(400,40,190), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(70,0,0,0), SDF_OP_SUBTRACT, 35.0f,
+				SDF_PRIM_FLAG_NONE),
+			
+			// 6 - capsule
+			MakePrim(FVector3f(-60,60,-150), SDF_TYPE_CAPSULE,
+				FVector4f(0.0f,0.0f,0.479425539f,0.877582562f),
+				FVector4f(120,45,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			
+			// 7 - torus
+			MakePrim(FVector3f(60,70,-420), SDF_TYPE_TORUS,
+				FVector4f(0.533273887f,0.0f,0.106654777f,0.8391923202f),
+				FVector4f(130,38,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			
+			// 8,9,10,11 - roughness ramp, sitting on the floor
+			MakePrim(FVector3f(-240,-45,620), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(55,0,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			MakePrim(FVector3f(-80,-45,620), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(55,0,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			MakePrim(FVector3f(80,-45,620), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(55,0,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			MakePrim(FVector3f(240,-45,620), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(55,0,0,0), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			
+			// 12,13 - depth markers
+			MakePrim(FVector3f(-520,130,-1100), SDF_TYPE_BOX,
+				FVector4f(0.0f,0.149438132f,0.0f,0.988771078f),
+				FVector4f(120,230,120,8), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+			MakePrim(FVector3f(460,220,-2300), SDF_TYPE_BOX,
+				FVector4f(0.0f,0.342897807f,0.0f,0.939372713f),
+				FVector4f(160,320,160,8), SDF_OP_UNION, 0.0f,
+				SDF_PRIM_FLAG_NONE),
+		};
+	}
+}
+
+TConstArrayView<FSDFPrimitive> SDFAuthoredScene::GetAuthored()
+{
+	// Function-local static: thread-safe one-time init
+	// Never written afterwards so the render thread reads it with no lock
+	static const TArray<FSDFPrimitive> Authored = BuildAuthored();
+	return Authored;
+}
+
+void SDFAuthoredScene::BuildFrameList(TArray<FSDFPrimitive>& Out, int32 NudgeIndex, float NudgeX)
+{
+	const TConstArrayView<FSDFPrimitive> Authored = GetAuthored();
+	
+	Out.Reset(Authored.Num());
+	Out.Append(Authored.GetData(), Authored.Num());
+	
+	// Scene-space X = UE +Y (right)
+	if (NudgeX != 0.0f && Out.IsValidIndex(NudgeIndex))
+	{
+		Out[NudgeIndex].Position.X += NudgeX;
+	}
+}
+
+static FAutoConsoleCommand GSDFDumpPrimsCmd(
+	TEXT("r.SDF.DumpPrims"),
+	TEXT("Log the primitive list exactly as the next frame uploads it (nudge applied), with strides and offsets."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		TArray<FSDFPrimitive> Prims;
+		SDFAuthoredScene::BuildFrameList(
+			Prims,
+			SDFCVars::NudgePrim.GetValueOnGameThread(),
+			SDFCVars::NudgeX.GetValueOnGameThread());
+		
+		UE_LOG(LogTemp, Log,
+			TEXT("SDF.Primitives: %d x %d B | Position %d, Type %d, Rotation %d, Params %d, Op %d, BlendRadius %d, Flags %d, Pad %d"),
+			Prims.Num(), (int32)sizeof(FSDFPrimitive),
+			(int32)STRUCT_OFFSET(FSDFPrimitive, Position), (int32)STRUCT_OFFSET(FSDFPrimitive, Type),
+			(int32)STRUCT_OFFSET(FSDFPrimitive, Rotation), (int32)STRUCT_OFFSET(FSDFPrimitive, Params),
+			(int32)STRUCT_OFFSET(FSDFPrimitive, Op), (int32)STRUCT_OFFSET(FSDFPrimitive, BlendRadius),
+			(int32)STRUCT_OFFSET(FSDFPrimitive, Flags), (int32)STRUCT_OFFSET(FSDFPrimitive, Pad));
+		
+		for (int32 i = 0; i < Prims.Num(); i++)
+		{
+			const FSDFPrimitive& P = Prims[i];
+			UE_LOG(LogTemp, Log,
+				TEXT("[%2d] Pos(%.9g, %.9g, %.9g) Type %d Rot(%.9g, %.9g, %.9g, %.9g) Params(%.9g, %.9g, %.9g, %.9g) Op %d Blend %.9g, Flags %d, Pad %d"),
+				i,
+				P.Position.X, P.Position.Y, P.Position.Z, P.Type,
+				P.Rotation.X, P.Rotation.Y, P.Rotation.Z, P.Rotation.W,
+				P.Params.X, P.Params.Y, P.Params.Z, P.Params.W,
+				P.Op, P.BlendRadius, P.Flags, P.Pad);
+		}
+	})
+);

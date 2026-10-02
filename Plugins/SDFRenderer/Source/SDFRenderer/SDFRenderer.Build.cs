@@ -20,10 +20,16 @@ public class SDFRenderer : ModuleRules
 			"Projects"      // IPluginManager, for the shader path
 		});
 	    
+		// Shared defines are read by both C++ and HLSL
+		// SDFPrimitive.h is public and includes SDFSceneTypes.ush, so the shared path has to also be public
+		PublicIncludePaths.AddRange(new string[]
+		{
+			Path.Combine(ModuleDirectory, "../../Shaders/Shared")
+		});
+		
         PrivateIncludePaths.AddRange(new string[]
 		{
-			Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Internal"),
-			Path.Combine(ModuleDirectory, "../../Shaders/Shared"),
+			Path.Combine(EngineDirectory, "Source/Runtime/Renderer/Internal")
 		});
     }
 }

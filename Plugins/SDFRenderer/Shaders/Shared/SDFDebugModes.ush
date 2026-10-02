@@ -32,6 +32,7 @@
 #define DBG_DEPTH_DELTA 19
 #define DBG_VIEWZ       20
 #define DBG_CSG			21
+#define DBG_PRIMBUF		22
 
 /* March Statuses */
 #define MARCH_HIT     0

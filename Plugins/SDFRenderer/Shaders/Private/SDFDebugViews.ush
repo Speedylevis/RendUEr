@@ -277,6 +277,37 @@ bool SDFDebugView(
 			return true;
 		}
 	
+	case DBG_PRIMBUF:
+		{
+#if SDF_REFERENCE_PRIMS
+			// Columns: primitives 0-13, left to right
+			// Rows: fields in byte order, top to bottom
+			// Green = bit-identical, Red = differs, Yellow = index past SDFPrimCount
+			// A packing error shows as a red row from the first misaligned field down,
+			// a literal typo as a single red cell
+			float2 Grid = float2(SDF_REFERENCE_PRIM_COUNT, SDF_PRIM_FIELD_COUNT);
+			int2 Cell = int2(UV * Grid);
+			
+			float3 C;
+			if (uint(Cell.x) >= SDFPrimCount) { C = float3(1.0, 1.0, 0.0); }
+			else
+			{
+				bool bMatch = SDFPrimFieldMatches(SDFPrimitives[Cell.x], GReferencePrims[Cell.x], Cell.y);
+				C = bMatch ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+			}
+			
+			// 1px gridlines so a red cell reads as a coordinate, not a smear
+			float2 CellPx = View.ViewSizeAndInvSize.xy / Grid;
+			float2 InCell = frac(UV * Grid) * CellPx;
+			if (any(InCell < 1.0)) { C *= 0.2; }
+			
+			OutColor = float4(C, 1.0);
+#else
+			OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
+#endif
+			return true;
+		}
+	
 	default:
 		OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
 		return true;

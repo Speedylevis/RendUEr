@@ -35,7 +35,8 @@ namespace SDFCVars
 		{ DBG_RECON_SPLIT,	TEXT("reconstruction diff, relative to t") },
 		{ DBG_DEPTH_DELTA,	TEXT("signed SDF-vs-scene depth") },
 		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") },
-		{ DBG_CSG,			TEXT("cutter check")}
+		{ DBG_CSG,			TEXT("cutter check")},
+		{ DBG_PRIMBUF,		TEXT("prim buffer vs ref table, per field") },
 	};
 	
 	FString BuildDebugHelp()
@@ -209,5 +210,17 @@ namespace SDFCVars
 		TEXT("r.SDF.BlendScale"), 1.0f,
 		TEXT("Multiplier on primitive's blend radius.\n")
 		TEXT("0 forces hard CSG everywhere, >1 widens fillets. Clamped >= 0"),
+		ECVF_RenderThreadSafe);
+	
+	/* PRIMITIVE BUFFER */
+	TAutoConsoleVariable<int32> NudgePrim(
+		TEXT("r.SDF.NudgePrim"), 1,
+		TEXT("Index of the primitive r.SDF.NudgeX moves."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> NudgeX(
+		TEXT("r.SDF.NudgeX"), 0.0f,
+		TEXT("Scene-space X offset (UE +Y, right) added to primitive r.SDF.NudgePrim on the CPU.\n")
+		TEXT("0 must reproduce rung 6 exactly. Nonzero proves the buffer is live."),
 		ECVF_RenderThreadSafe);
 }
