@@ -83,7 +83,7 @@ static const FSDFPrimitive GReferencePrims[SDF_REFERENCE_PRIM_COUNT] = {
 };
 
 // Bitwise, not ==
-// So -0 and +0 or a 1-ulp literal-parsing difference still show up
+// Prevents GPU from flushing to zero
 bool SDFBitsEqual(float A, float B) { return asuint(A) == asuint(B); }
 bool SDFBitsEqual(float3 A, float3 B) { return all(asuint(A) == asuint(B)); }
 bool SDFBitsEqual(float4 A, float4 B) { return all(asuint(A) == asuint(B)); }
@@ -117,6 +117,19 @@ float3 SDFTranslatedToScene(float3 P)
 {
 	float3 L = P - SceneOrigin;
 	return float3(L.y, L.z, -L.x);
+}
+
+// Direction-only versions of the above swizzle
+// No origin, so it is valid for normals and offsets
+// Orthogonal, so each is the other's inverse and the lengths are preserved
+float3 SDFTranslatedToSceneDir(float3 V)
+{
+	return float3(V.y, V.z, -V.x);
+}
+
+float3 SDFSceneToTranslatedDir(float3 V)
+{
+	return float3(-V.z, V.x, V.y);
 }
 
 // r.SDF.Ground 0 drops unbounded primitives (the ground plane)

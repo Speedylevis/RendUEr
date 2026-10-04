@@ -1,0 +1,54 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFScene.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
+
+// Prototype: e = hitEps(t) * NORMAL_EPS_MUL
+// Tied to the pixel footprint at t, so tap spread stays ~1.5px wide at every distance,
+// rather than being a world-unit constant that is too coarse up close and too fine far away
+float SDFNormalEps(float T)
+{
+	return SDFHitEps(T) * NormalEpsMul;
+}
+
+// Prototype tap order: e.xyy, e.yyx, e.yxy, e.xxx with e = [1, -1]
+// Declared in scene-space on purpose:
+// SDFTranslatedToScene is a reflection (det -1), so the taps using UE axes
+// would land on the complementary tetrahedron and stop matching the prototype's samples
+static const float3 GSDFTetraTaps[4] = {
+	float3(1, -1, -1),
+	float3(-1, -1, 1),
+	float3(-1, 1, -1),
+	float3(1, 1, 1),
+};
+
+// Tetrahedron gradient, 4 field evaluations
+// P is translated world (the march hit point),
+// result is a unit normal in scene-space
+
+// [loop] keeps SDFMap from being inlined four times
+// Each copy carries the full primitive loop,
+// same compile-time blowup that the [loop] on the march and primitive loops already guard against
+float3 SDFCalcNormalScene(float3 P, float T)
+{
+	const float E = SDFNormalEps(T);
+	float3 G = 0.0;
+	
+	[loop]
+	for (int i = 0; i < 4; i++)
+	{
+		const float3 K = GSDFTetraTaps[i];
+		G += K * SDFMap(P + E * SDFSceneToTranslatedDir(K));
+	}
+	
+	// The prototype scales K by E before the multiply
+	// A uniform scale normalizes away, so the extra multiply was removed 
+	return normalize(G);
+}
+
+// Translated-world normal, for anything that uses UE rather than the prototype
+float3 SDFCalcNormalWorld(float3 P, float T)
+{
+	return SDFSceneToTranslatedDir(SDFCalcNormalScene(P, T));
+}

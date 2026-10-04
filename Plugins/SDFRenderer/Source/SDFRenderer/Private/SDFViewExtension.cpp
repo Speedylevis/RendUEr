@@ -163,6 +163,9 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	
 	PassParameters->SDFPrimitives = PrimitivesSRV;
 	PassParameters->SDFPrimCount = PrimCount;
+	
+	// Zero collapses all four taps into one point, causes G = 0, and normalize returns NaN
+	PassParameters->NormalEpsMul = FMath::Max(1e-3f, SDFCVars::NormalEpsMul.GetValueOnRenderThread());
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FSDFRaymarchPS> PixelShader(ShaderMap);

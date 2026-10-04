@@ -4,6 +4,7 @@
 #include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
 #include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
 #include "/Plugin/SDFRenderer/Private/SDFDebug.ush"
+#include "/Plugin/SDFRenderer/Private/SDFNormal.ush"
 
 // Every debug visualization, dispatched by mode
 
@@ -296,7 +297,7 @@ bool SDFDebugView(
 				C = bMatch ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 			}
 			
-			// 1px gridlines so a red cell reads as a coordinate, not a smear
+			// 1px gridlines so a red cell reads as a coordinate
 			float2 CellPx = View.ViewSizeAndInvSize.xy / Grid;
 			float2 InCell = frac(UV * Grid) * CellPx;
 			if (any(InCell < 1.0)) { C *= 0.2; }
@@ -305,6 +306,45 @@ bool SDFDebugView(
 #else
 			OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
 #endif
+			return true;
+		}
+	
+	case DBG_NORMAL:
+		{
+			// Prototype: normal * 0.5 + 0.5
+			// Black on a miss
+			// Scene space, so the colors are the prototype's: +Y up = green
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			
+			if (Res.Status != MARCH_HIT)
+			{
+				OutColor = float4(0.0, 0.0, 0.0, 1.0);
+				return true;
+			}
+			
+			float3 P = Ray.Origin + Ray.Direction * Res.T;
+			float3 N = SDFCalcNormalScene(P, Res.T);
+			OutColor = float4(N * 0.5 + 0.5, 1.0);
+			
+			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			
+			return true;
+		}
+	
+	case DBG_NORMAL_WORLD:
+		{
+			// Same normal through the inverse swizzle, in UE axes
+			// +X red, +Y green +Z (up) blue, same as the transform gizmo
+			// Discard on miss so the raster scene stays visible to compare against
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			if (Res.Status != MARCH_HIT) { discard; }
+			
+			float3 P = Ray.Origin + Ray.Direction * Res.T;
+			float3 N = SDFCalcNormalWorld(P, Res.T);
+			OutColor = float4(N * 0.5 + 0.5, 1.0);
+			
+			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			
 			return true;
 		}
 	

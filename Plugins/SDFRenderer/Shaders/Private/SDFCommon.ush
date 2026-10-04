@@ -32,6 +32,8 @@ float TestDiscRadius;
 int CSGEnable;
 float BlendScale;
 
+float NormalEpsMul;
+
 int DebugMode;
 
 struct FSDFRay

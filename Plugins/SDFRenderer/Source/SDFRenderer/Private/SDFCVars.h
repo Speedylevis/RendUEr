@@ -63,4 +63,7 @@ namespace SDFCVars
 	// Liveness test: slide on primitive along scene X after hte CPU list is built
 	extern TAutoConsoleVariable<int32> NudgePrim;
 	extern TAutoConsoleVariable<float> NudgeX;
+	
+	/* NORMALS */
+	extern TAutoConsoleVariable<float> NormalEpsMul;
 }

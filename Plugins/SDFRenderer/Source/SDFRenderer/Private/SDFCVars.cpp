@@ -37,6 +37,9 @@ namespace SDFCVars
 		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") },
 		{ DBG_CSG,			TEXT("cutter check")},
 		{ DBG_PRIMBUF,		TEXT("prim buffer vs ref table, per field") },
+		{ DBG_NORMAL,		TEXT("surface normal, scene space (prototype colors)") },
+		{ DBG_NORMAL_WORLD,TEXT("surface normal, UE world axes (gizmo colors)") },
+		{ DBG_NORMAL_ERR,	TEXT("normal angular error vs analytic / central diff") },
 	};
 	
 	FString BuildDebugHelp()
@@ -222,5 +225,13 @@ namespace SDFCVars
 		TEXT("r.SDF.NudgeX"), 0.0f,
 		TEXT("Scene-space X offset (UE +Y, right) added to primitive r.SDF.NudgePrim on the CPU.\n")
 		TEXT("0 must reproduce rung 6 exactly. Nonzero proves the buffer is live."),
+		ECVF_RenderThreadSafe);
+	
+	/* NORMALS */
+	TAutoConsoleVariable<float> NormalEpsMul(
+		TEXT("r.SDF.NormalEpsMul"), 1.5f,
+		TEXT("Tetrahedron tap offset as a multiple of the hit epsilon (prototype NORMAL_EPS_MUL).\n")
+		TEXT("Too large: rounded edges flatten and fillets facet.\n")
+		TEXT("Too small: float noise sparkles."),
 		ECVF_RenderThreadSafe);
 }
