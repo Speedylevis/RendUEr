@@ -1,0 +1,111 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMath.ush"
+
+#define SDF_DIELECTRIC_R 0.5 // F0 = 0.16 * r * r = 0.04
+
+// Materials are still keyed by primitive index, exactly like the prototype's getMaterial(i, p)
+// Moving them into the buffer (Pad -> MaterialIndex) is a later refactor
+// with the same "image doesn't change" test as rung 7, not something to mix into a shading port
+
+struct FSDFMaterial
+{
+	float3 Albedo;		// linear. Dielectric: diffuse. Metal: F0
+	float  Metallic;	// 0 or 1, don't author in between
+	float  Roughness;	// PERCEPTUAL. GGX alpha = Roughness^2
+	float  Reflectance;	// dielectric F0 control, 0.5 == 4%
+};
+
+// HLSL has no struct constructors, which is why it has to use Material(a, m, r, f)
+FSDFMaterial SDFMat(float3 Albedo, float Metallic, float Roughness, float Reflectance)
+{
+	FSDFMaterial M;
+	M.Albedo = Albedo;
+	M.Metallic = Metallic;
+	M.Roughness = Roughness;
+	M.Reflectance = Reflectance;
+	return M;
+}
+
+// T == 0 -> X, T == 1 -> Y (GLSL mix semantics, HLSL lerp(X, Y, T))
+FSDFMaterial SDFMixMaterial(FSDFMaterial X, FSDFMaterial Y, float T)
+{
+	return SDFMat(
+		lerp(X.Albedo, Y.Albedo, T),
+		lerp(X.Metallic, Y.Metallic, T),
+		lerp(X.Roughness, Y.Roughness, T),
+		lerp(X.Reflectance, Y.Reflectance, T));
+}
+
+FSDFMaterial SDFDefaultMaterial()
+{
+	return SDFMat(float3(0.5, 0.5, 0.5), 0.0, 0.5, SDF_DIELECTRIC_R);
+}
+
+/* CHECKERBOARD */
+static const float3 SDF_CHECKER_DARK		= float3(0.085, 0.085, 0.095);
+static const float3 SDF_CHECKER_LIGHT		= float3(0.185, 0.190, 0.205);
+static const float3 SDF_CHECKER_AVG			= float3(0.135, 0.138, 0.150);
+static const float  SDF_CHECKER_FADE_START	= 1400.0;
+static const float  SDF_CHECKER_FADE_END	= 4200.0;
+
+// Q is scene space
+// ViewDist is t along the ray (the prototype's gViewDist), passed using SDFMod instead of fmod
+FSDFMaterial SDFCheckerboard(float3 Q, float ViewDist)
+{
+	const float Cell = 100.0;
+	float C = SDFMod(floor(Q.x / Cell) + floor(Q.z / Cell), 2.0);
+	float Fade = smoothstep(SDF_CHECKER_FADE_START, SDF_CHECKER_FADE_END, ViewDist);
+	float3 Albedo = lerp(lerp(SDF_CHECKER_DARK, SDF_CHECKER_LIGHT, C), SDF_CHECKER_AVG, Fade);
+	return SDFMat(Albedo, 0.0, 0.75, SDF_DIELECTRIC_R);
+}
+
+FSDFMaterial SDFAuthoredMaterial(int Id, float3 Q, float ViewDist)
+{
+	if (Id == 0) { return SDFCheckerboard(Q, ViewDist); }
+
+	switch (Id)
+	{
+	// blend seam pair, intentionally far apart in color
+	case 1:		return SDFMat(float3(0.66, 0.24, 0.16), 0.0, 0.35, SDF_DIELECTRIC_R);
+	case 2:		return SDFMat(float3(0.14, 0.40, 0.64), 0.0, 0.35, SDF_DIELECTRIC_R);
+	// rotated box
+	case 3:		return SDFMat(float3(0.75, 0.60, 0.30), 1.0, 0.30, SDF_DIELECTRIC_R);
+	// cutters, must never be visible
+	case 4:
+	case 5:		return SDFMat(float3(1.0, 0.0, 1.0), 0.0, 0.5, SDF_DIELECTRIC_R);
+	case 6:		return SDFMat(float3(0.72, 0.70, 0.66), 0.0, 0.15, SDF_DIELECTRIC_R);
+	case 7:		return SDFMat(float3(0.55, 0.56, 0.58), 1.0, 0.12, SDF_DIELECTRIC_R);
+	// roughness ramp
+	case 8:		return SDFMat(float3(0.90, 0.88, 0.85), 1.0, 0.05, SDF_DIELECTRIC_R);
+	case 9:		return SDFMat(float3(0.90, 0.88, 0.85), 1.0, 0.25, SDF_DIELECTRIC_R);
+	case 10:	return SDFMat(float3(0.90, 0.88, 0.85), 1.0, 0.50, SDF_DIELECTRIC_R);
+	case 11:	return SDFMat(float3(0.90, 0.88, 0.85), 1.0, 0.90, SDF_DIELECTRIC_R);
+	// distant markers
+	case 12:
+	case 13:	return SDFMat(float3(0.20, 0.22, 0.26), 0.0, 0.60, SDF_DIELECTRIC_R);
+	}
+	return SDFDefaultMaterial();
+}
+
+#define SDF_FURNACE_ROUGH_LO 0.0
+#define SDF_FURNACE_ROUGH_HI 1.0
+
+// Roughness ramps left to right across the row
+// LO = 0 is clamped to SDF_MIN_ROUGH inside SDFShade, same as the prototype
+FSDFMaterial SDFFurnaceMaterial(int Id, uint PrimCount)
+{
+	float T = (PrimCount > 1) ? float(Id) / float(PrimCount - 1) : 0.0;
+	return SDFMat(float3(1.0, 1.0, 1.0), FurnaceMetallic,
+		lerp(SDF_FURNACE_ROUGH_LO, SDF_FURNACE_ROUGH_HI, T), SDF_DIELECTRIC_R);
+}
+
+// Prototype getMaterial(): compile-time SCENE_MODE becomes a runtime branch on the uniform
+FSDFMaterial SDFGetMaterial(int Id, float3 Q, float ViewDist, uint PrimCount)
+{
+	if (SceneSelect == SDF_SCENE_FURNACE)  { return SDFFurnaceMaterial(Id, PrimCount); }
+	if (SceneSelect == SDF_SCENE_AUTHORED) { return SDFAuthoredMaterial(Id, Q, ViewDist); }
+	return SDFDefaultMaterial();
+}

@@ -5,6 +5,11 @@
 #include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
 #include "/Plugin/SDFRenderer/Private/SDFDebug.ush"
 #include "/Plugin/SDFRenderer/Private/SDFNormal.ush"
+#include "/Plugin/SDFRenderer/Private/SDFShading.ush"
+
+#define SDF_DRIFT_TOL			1e-3 // below this is float noise, not divergence
+#define SDF_DRIFT_PRECISION		0.1
+#define SDF_FURNACE_LOSS_RANGE	1.0 // full scale of the furnace view error
 
 // Every debug visualization, dispatched by mode
 
@@ -345,6 +350,67 @@ bool SDFDebugView(
 			
 			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
 			
+			return true;
+		}
+	
+	case DBG_DRIFT:
+		{
+			// Black = map() and mapShaded() agree on D
+			// Misses discard rather than going black so that black is the pass condition here
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			if (Res.Status != MARCH_HIT) { discard; }
+
+			float3 P = Ray.Origin + Ray.Direction * Res.T;
+
+			FSDFMaterial Mat;
+			int Id;
+			float DShaded = SDFMapShaded(P, Res.T, Mat, Id);
+			float Err = abs(DShaded - SDFMap(P));
+
+			OutColor = float4(Err < SDF_DRIFT_TOL ? float3(0.0, 0.0, 0.0) : Heatmap(Err / SDF_DRIFT_PRECISION), 1.0);
+
+			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			return true;
+		}
+	
+	case DBG_FURNACE:
+		{
+			// Only meaningful against a constant environment with no punctual lights
+			if (!SDFIsFurnace())
+			{
+				OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
+				return true;
+			}
+
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			if (Res.Status != MARCH_HIT) { discard; }
+
+			// Same function the payload calls, measured before PreExposure,
+			// so this view is independent of the exposure and the tonemapper
+			int Id;
+			float3 Col = SDFShadeHit(Ray, Res.T, Id);
+
+			float Lum = dot(Col, float3(0.2126, 0.7152, 0.0722));
+			float Err = Lum - SDF_FURNACE_L; // < 0 loss, > 0 gain
+			float M = saturate(abs(Err) / SDF_FURNACE_LOSS_RANGE);
+
+			float3 C = (Err <= 0.0)
+				? Heatmap(M) // loss: blue -> red
+				: lerp(float3(0.0, 0.5, 0.0), float3(1.0, 0.0, 1.0), M); // gain: green -> magenta
+
+			// 5% iso-contours. fwidth hoisted out of the branch so the
+			// derivative is taken in uniform control flow
+			float Bands = abs(Err) * 20.0;
+			float BandW = max(fwidth(Bands) * 2.0, 1e-4);
+			if (abs(Err) > 0.001)
+			{
+				float D = abs(frac(Bands) - 0.5) * 2.0;
+				C = lerp(float3(1.0, 1.0, 1.0), C, smoothstep(0.0, BandW, D));
+			}
+
+			OutColor = float4(C, 1.0);
+
+			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
 			return true;
 		}
 	

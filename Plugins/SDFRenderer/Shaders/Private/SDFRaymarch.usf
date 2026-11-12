@@ -8,12 +8,16 @@
 #include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
 #include "/Plugin/SDFRenderer/Private/SDFMath.ush"
 #include "/Plugin/SDFRenderer/Private/SDFPrimitives.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMaterial.ush"
 #include "/Plugin/SDFRenderer/Private/SDFScene.ush"
 #include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
 #include "/Plugin/SDFRenderer/Private/SDFDebug.ush"
-#include "/Plugin/SDFRenderer/Private/SDFDebugViews.ush"
 #include "/Plugin/SDFRenderer/Private/SDFOps.ush"
 #include "/Plugin/SDFRenderer/Private/SDFNormal.ush"
+#include "/Plugin/SDFRenderer/Private/SDFSky.ush"
+#include "/Plugin/SDFRenderer/Private/SDFBRDF.ush"
+#include "/Plugin/SDFRenderer/Private/SDFShading.ush"
+#include "/Plugin/SDFRenderer/Private/SDFDebugViews.ush"
 
 void MainPS(
 	float4 SvPosition : SV_POSITION,
@@ -50,6 +54,8 @@ void MainPS(
 
 	FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
 
+	// A miss discards instead of drawing skySharp
+	// The raster background must survive
 	if (Res.Status != MARCH_HIT)
 	{
 		discard;
@@ -63,11 +69,18 @@ void MainPS(
 	{
 		OutDepth = SDFDeviceZFromT(Ray, Res.T);
 	}
+	
+	int Id;
+	float3 Radiance = SDFShadeHit(Ray, Res.T, Id);
 
 	// From here the hardware owns raster-occludes-SDF:
 	// CF_GreaterEqual against the stored value kills this pixel if the base pass put a surface in front,
 	// and color is never written
 	// Note what that costs - the march already ran to completion for a pixel that was always dead
 	// Clamping tMax by scene depth is rung 11, and this is the waste it recovers
-	OutColor = float4(1.0, 1.0, 1.0, 1.0);
+	
+	// Scene color is stored pre-exposed:
+	// Every base-pass writer multiplies by ViewPreExpose and post divides it back out before applying real exposure
+	// This is UE's storage convention instead of the prototype's exposure
+	OutColor = float4(Radiance * View.PreExposure, 1.0);
 }

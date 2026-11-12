@@ -66,4 +66,8 @@ namespace SDFCVars
 	
 	/* NORMALS */
 	extern TAutoConsoleVariable<float> NormalEpsMul;
+	
+	/* SHADING */
+	extern TAutoConsoleVariable<int32> ShadeMask;
+	extern TAutoConsoleVariable<float> FurnaceMetallic;
 }

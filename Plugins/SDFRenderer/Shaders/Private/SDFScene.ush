@@ -5,6 +5,7 @@
 #include "/Plugin/SDFRenderer/Private/SDFMath.ush"
 #include "/Plugin/SDFRenderer/Private/SDFOps.ush"
 #include "/Plugin/SDFRenderer/Private/SDFPrimitives.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMaterial.ush"
 
 // Prototype's gMapCalls requires a live register and an add per evaluation
 // Set to 0 before taking Insights numbers
@@ -176,33 +177,57 @@ float SDFMap(float3 P)
 	return D;
 }
 
-// Prototype mapShaded's id rule, not nearest-primitive:
-// Only a union can take ownership, and only where it dominates the blend (H < 0.5)
-// Carved walls keep the host's id, so the cutters can never appear in DBG_PRIM
-float SDFMapId(float3 P, out int Id)
+// Prototype mapShaded(), hit point only, once per pixel
+// Distance goes through the same SDFApplyOp as SDFMap, so the two folds cannot drift on D
+// DBG_DRIFT is the proof that the compiler agrees
+// Id rule: only a union takes ownership, and only where it dominates the blend (H < 0.5)
+// Material: only unions mix in, carving exposes accumulated matter
+float SDFMapShaded(float3 P, float ViewDist, out FSDFMaterial Mat, out int Id)
 {
+	Mat = SDFMat(float3(0.0, 0.0, 0.0), 0.0, 1.0, SDF_DIELECTRIC_R);
 	Id = -1;
-	
+
 	if (SceneSelect == SDF_SCENE_TEST_SPHERE)
 	{
+		Mat = SDFDefaultMaterial();
 		Id = 0;
 		return sdSphere(P - SphereParams.xyz, SphereParams.w);
 	}
-	
+
 	float3 Q = SDFTranslatedToScene(P);
 	float D = 1e10;
-	
+
 	[loop]
 	for (int i = 0; i < SDFPrimCount; i++)
 	{
 		FSDFPrimitive Prim = SDFPrimitives[i];
 		if (!SDFPrimActive(Prim)) { continue; }
-		
-		float H = SDFApplyOp(D, sdPrimitive(Q, Prim), SDFEffectiveOp(Prim), SDFEffectiveBlend(Prim));
-		if (H < 0.5) { Id = i; }
+
+		const int Op = SDFEffectiveOp(Prim);
+		float H = SDFApplyOp(D, sdPrimitive(Q, Prim), Op, SDFEffectiveBlend(Prim));
+
+		// Branch on the op rather than mixing with H == 1:
+		// Skips the material lookup for cutters
+		// States the rule in code (only unions contribute material)
+		if (Op == SDF_OP_UNION)
+		{
+			Mat = SDFMixMaterial(SDFGetMaterial(i, Q, ViewDist, SDFPrimCount), Mat, H);
+			// Primitive becomes the owner of the point only where it dominates the blend
+			// At a seam, ownership switches exactly at the middle of the fillet
+			if (H < 0.5) { Id = i; }
+		}
 	}
-	
+
 	return D;
+}
+
+// DBG_PRIM / DBG_CSG entry point
+// One id rule in the codebase instead of two
+// The material outputs are dead here and get stripped
+float SDFMapId(float3 P, out int Id)
+{
+	FSDFMaterial Unused;
+	return SDFMapShaded(P, 0.0, Unused, Id);
 }
 
 /* RUNG 6 CUTTER CHECK */

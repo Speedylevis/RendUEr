@@ -22,3 +22,12 @@
 /* SCENE SELECTION */
 #define SDF_SCENE_TEST_SPHERE   0 // rung 3-4 CVar-driven sphere
 #define SDF_SCENE_AUTHORED      1 // initSceneAuthored() from prototype
+#define SDF_SCENE_FURNACE		2 // initSceneFurnace() from prototype
+
+/* SHADE MASK */
+// r.SDF_OP_INTERSECT.ShadeMask bits, for bisecting the side-by-side one term at a time
+#define SDF_SHADE_DIRECT_DIFFUSE	1
+#define SDF_SHADE_DIRECT_SPEC		2
+#define SDF_SHADE_IBL_DIFFUSE		4
+#define SDF_SHADE_IBL_SPEC			8
+#define SDF_SHADE_ALL				15

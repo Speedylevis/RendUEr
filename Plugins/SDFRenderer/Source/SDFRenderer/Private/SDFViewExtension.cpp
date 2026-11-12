@@ -16,13 +16,14 @@ DECLARE_GPU_STAT_NAMED(SDFDepthCopy, TEXT("SDF Depth Copy"));
 
 namespace
 {
-	FRDGBufferSRVRef CreatePrimitiveSRV(FRDGBuilder& GraphBuilder, uint32& OutPrimCount)
+	FRDGBufferSRVRef CreatePrimitiveSRV(FRDGBuilder& GraphBuilder, int32 Scene, uint32& OutPrimCount)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SDF_UploadPrimitives);
 		
 		TArray<FSDFPrimitive> Prims;
 		SDFAuthoredScene::BuildFrameList(
 			Prims,
+			Scene,
 			SDFCVars::NudgePrim.GetValueOnRenderThread(),
 			SDFCVars::NudgeX.GetValueOnRenderThread());
 		
@@ -99,8 +100,9 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 		DepthForSRV = DepthCopy;
 	}
 
+	const int32 Scene = SDFCVars::Scene.GetValueOnRenderThread();
 	uint32 PrimCount = 0;
-	FRDGBufferSRVRef PrimitivesSRV = CreatePrimitiveSRV(GraphBuilder, PrimCount);
+	FRDGBufferSRVRef PrimitivesSRV = CreatePrimitiveSRV(GraphBuilder, Scene, PrimCount);
 	
 	//RDG_GPU_STAT_SCOPE deprecated, combine event and stat scope into single statement:
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SDFRaymarch, "SDFRaymarch");
@@ -163,9 +165,16 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	
 	PassParameters->SDFPrimitives = PrimitivesSRV;
 	PassParameters->SDFPrimCount = PrimCount;
+	PassParameters->SceneSelect = Scene;
 	
 	// Zero collapses all four taps into one point, causes G = 0, and normalize returns NaN
 	PassParameters->NormalEpsMul = FMath::Max(1e-3f, SDFCVars::NormalEpsMul.GetValueOnRenderThread());
+	
+	// Rung 9 shading
+	PassParameters->ShadeMask = static_cast<uint32>(SDFCVars::ShadeMask.GetValueOnRenderThread()) & SDF_SHADE_ALL;
+	// Prototype rule: metallic is 0 or 1
+	// Clamp so a typo can't push F0 outside [0.04, 1]
+	PassParameters->FurnaceMetallic = FMath::Clamp(SDFCVars::FurnaceMetallic.GetValueOnRenderThread(), 0.0f, 1.0f);
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FSDFRaymarchPS> PixelShader(ShaderMap);

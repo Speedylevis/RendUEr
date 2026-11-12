@@ -14,8 +14,8 @@
 #define DBG_PRIM      5
 #define DBG_NORMAL    6
 #define DBG_CALLS     7
-#define DBG_DRIFT     8 // not yet implemented
-#define DBG_FURNACE   9 // not yet implemented
+#define DBG_DRIFT     8
+#define DBG_FURNACE   9
 
 
 /* Harness Modes */

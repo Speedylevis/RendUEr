@@ -95,6 +95,26 @@ namespace
 				SDF_PRIM_FLAG_NONE),
 		};
 	}
+	
+	// Prototype initSceneFurnace() with SCENE_PRIM_COUNT 9
+	// No plane: a floor occludes half the environment and the IBL probe is not aware
+	// Spacing 3r so nothing blends or self-occludes
+	TArray<FSDFPrimitive> BuildFurnace()
+	{
+		constexpr int32 Count = 9;
+		constexpr float R = 100.0f;
+		constexpr float Spacing = R * 3.0f;
+		const float X0 = -0.5f * Spacing * float(Count - 1);
+		
+		TArray<FSDFPrimitive> Out;
+		Out.Reserve(Count);
+		for (int32 i = 0; i < Count; i++)
+		{
+			Out.Add(MakePrim(FVector3f(X0 + Spacing * float(i), 0.0f, 0.0f), SDF_TYPE_SPHERE, QuatIdentity(),
+				FVector4f(R, 0, 0, 0), SDF_OP_UNION, 0.0f, SDF_PRIM_FLAG_NONE));
+		}
+		return Out;
+	}
 }
 
 TConstArrayView<FSDFPrimitive> SDFAuthoredScene::GetAuthored()
@@ -105,12 +125,18 @@ TConstArrayView<FSDFPrimitive> SDFAuthoredScene::GetAuthored()
 	return Authored;
 }
 
-void SDFAuthoredScene::BuildFrameList(TArray<FSDFPrimitive>& Out, int32 NudgeIndex, float NudgeX)
+TConstArrayView<FSDFPrimitive> SDFAuthoredScene::GetFurnace()
 {
-	const TConstArrayView<FSDFPrimitive> Authored = GetAuthored();
+	static const TArray<FSDFPrimitive> Furnace = BuildFurnace();
+	return Furnace;
+}
+
+void SDFAuthoredScene::BuildFrameList(TArray<FSDFPrimitive>& Out, int32 Scene, int32 NudgeIndex, float NudgeX)
+{
+	const TConstArrayView<FSDFPrimitive> Source = (Scene == SDF_SCENE_FURNACE) ? GetFurnace() : GetAuthored();
 	
-	Out.Reset(Authored.Num());
-	Out.Append(Authored.GetData(), Authored.Num());
+	Out.Reset(Source.Num());
+	Out.Append(Source.GetData(), Source.Num());
 	
 	// Scene-space X = UE +Y (right)
 	if (NudgeX != 0.0f && Out.IsValidIndex(NudgeIndex))
@@ -127,6 +153,7 @@ static FAutoConsoleCommand GSDFDumpPrimsCmd(
 		TArray<FSDFPrimitive> Prims;
 		SDFAuthoredScene::BuildFrameList(
 			Prims,
+			SDFCVars::Scene.GetValueOnGameThread(),
 			SDFCVars::NudgePrim.GetValueOnGameThread(),
 			SDFCVars::NudgeX.GetValueOnGameThread());
 		

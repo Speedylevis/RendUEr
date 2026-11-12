@@ -40,6 +40,8 @@ namespace SDFCVars
 		{ DBG_NORMAL,		TEXT("surface normal, scene space (prototype colors)") },
 		{ DBG_NORMAL_WORLD,TEXT("surface normal, UE world axes (gizmo colors)") },
 		{ DBG_NORMAL_ERR,	TEXT("normal angular error vs analytic / central diff") },
+		{ DBG_DRIFT,		TEXT("map vs mapShaded distance drift (black = agree)") },
+		{ DBG_FURNACE,		TEXT("white furnace error, needs r.SDF.Scene 2") }
 	};
 	
 	FString BuildDebugHelp()
@@ -179,7 +181,8 @@ namespace SDFCVars
 	TAutoConsoleVariable<int32> Scene(
 		TEXT("r.SDF.Scene"), SDF_SCENE_AUTHORED,
 		TEXT("0: rung-3/4 test sphere (r.SDF.Sphere*)\n")
-		TEXT("1: prototype authored scene"),
+		TEXT("1: prototype authored scene")
+		TEXT("2: white furnace (9 spheres, roughness 0-> 1, no lights, constant sky)"),
 		ECVF_RenderThreadSafe);
 	
 	TAutoConsoleVariable<float> SceneOriginX(
@@ -233,5 +236,19 @@ namespace SDFCVars
 		TEXT("Tetrahedron tap offset as a multiple of the hit epsilon (prototype NORMAL_EPS_MUL).\n")
 		TEXT("Too large: rounded edges flatten and fillets facet.\n")
 		TEXT("Too small: float noise sparkles."),
+		ECVF_RenderThreadSafe);
+	
+	/* SHADING */
+	TAutoConsoleVariable<int32> ShadeMask(
+		TEXT("r.SDF.ShadeMask"), SDF_SHADE_ALL,
+		TEXT("Bitmask of shading terms, for bisecting against the prototype.\n")
+		TEXT("1: direct diffuse, 2: direct specular, 4: IBL diffuse, 8: IBL Specular"),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> FurnaceMetallic(
+		TEXT("r.SDF.FurnaceMetallic"), 1.0f,
+		TEXT("Metallic of the furnace spheres\n")
+		TEXT("1: conductor variant, 0: dielectric variant.\n")
+		TEXT("Dielectric shows a gain: Filament omits Fd *= (1-F).\n"),
 		ECVF_RenderThreadSafe);
 }

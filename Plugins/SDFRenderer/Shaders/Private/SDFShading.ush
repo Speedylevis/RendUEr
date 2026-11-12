@@ -1,0 +1,130 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFScene.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
+#include "/Plugin/SDFRenderer/Private/SDFNormal.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMaterial.ush"
+#include "/Plugin/SDFRenderer/Private/SDFSky.ush"
+#include "/Plugin/SDFRenderer/Private/SDFBRDF.ush"
+
+// Everything here is SCENE SPACE (prototype axes, +Y up)
+// SDFTranslatedToScene is orthogonal with det -1, and shade() only uses dot / reflect / normalize,
+// all of which commute with it, so no term needs a handedness fix
+// (A cross product would flip sign, either keep it without one or convert first)
+
+#define SDF_AMBIENT_INT 0.7 // fake-IBL strength, 1.0 in the furnace
+
+struct FSDFLight
+{
+	float3 Position; // scene space, relative to SceneOrigin
+	float3 Color;
+	float Intensity;
+	float Softness; // softshadow k, rung 10
+	int CastsShadow; // rung 10
+};
+
+#define SDF_NUM_LIGHTS 3
+
+// Prototype initLights(), SCENE_AUTHORED branch
+static const FSDFLight GSDFLights[SDF_NUM_LIGHTS] = {
+	{ float3(-700, 900, 500), float3(1.00, 0.95, 0.85), 1.00, 16.0, 1 }, // key
+	{ float3( 900, 400, -200), float3(0.55, 0.70, 1.00), 0.45, 24.0, 1 }, // cool fill
+	{ float3( 200, 300, -1200), float3(1.00, 0.55, 0.35), 0.35, 32.0, 1 }, // warm rim
+};
+
+float SDFShadeBit(uint Bit) { return (ShadeMask & Bit) != 0 ? 1.0 : 0.0; }
+
+// P, N, Rd in scene space
+// T is distance along the ray (eps for rung 10's secondary rays)
+// Returns linear radiance
+// UE handles post processing so no exposure, no tonemap, no gamma
+float3 SDFShade(float3 P, float3 N, float3 Rd, FSDFMaterial Mat, float T)
+{
+	const bool bFurnace = SDFIsFurnace();
+
+	float3 V = -Rd;
+	float NoV = max(dot(N, V), 1e-4);
+
+	float Rough = clamp(Mat.Roughness, SDF_MIN_ROUGH, 1.0);
+	float A = Rough * Rough;
+
+	float DielF0 = 0.16 * Mat.Reflectance * Mat.Reflectance;
+	float3 F0 = lerp(DielF0.xxx, Mat.Albedo, Mat.Metallic);
+	float3 Diff = Mat.Albedo * (1.0 - Mat.Metallic);
+
+	// RUNG 10: calcAO(P, N) here, 1.0 in the furnace
+	float AO = 1.0;
+
+	const float MDirD = SDFShadeBit(SDF_SHADE_DIRECT_DIFFUSE);
+	const float MDirS = SDFShadeBit(SDF_SHADE_DIRECT_SPEC);
+	const float MIblD = SDFShadeBit(SDF_SHADE_IBL_DIFFUSE);
+	const float MIblS = SDFShadeBit(SDF_SHADE_IBL_SPEC);
+
+	float3 Col = 0.0;
+
+	// Punctual lights
+	// None in the furnace because it tests the environment term alone
+	if (!bFurnace)
+	{
+		// [loop] now so rung 10's softshadow march doesn't get unrolled 3x
+		[loop]
+		for (int i = 0; i < SDF_NUM_LIGHTS; i++)
+		{
+			const FSDFLight Light = GSDFLights[i];
+
+			float3 ToLight = Light.Position - P;
+			float Dist = length(ToLight);
+			float3 L = ToLight / Dist;
+
+			float NoL = dot(N, L);
+			if (NoL <= 0.0) { continue; }
+
+			// RUNG 10: softshadow(P + N*offset, L, offset, Dist, Light.Softness, shadowEps)
+			float S = 1.0;
+
+			float3 H = normalize(L + V);
+			float NoH = saturate(dot(N, H));
+			float LoH = saturate(dot(L, H));
+
+			float D = SDF_D_GGX(NoH, A);
+			float Vis = SDF_V_SmithGGXCorrelated(NoV, NoL, A);
+			float3 F = SDF_F_Schlick(LoH, F0);
+
+			float3 Fr = (D * Vis) * F;
+			float3 Fd = Diff * SDF_INV_PI;
+			// Strict energy conservation would be Fd *= (1 - F)
+			// Filament omits it and so does the prototype
+
+			Col += (Fd * MDirD + Fr * MDirS) * Light.Color * Light.Intensity * SDFDistanceAtten(Dist) * NoL * S;
+		}
+	}
+
+	// Crude IBL from the sky functions
+	const float AmbientInt = bFurnace ? 1.0 : SDF_AMBIENT_INT;
+
+	float3 Irradiance = SDFSkyGradient(N, 1.0); // no disc ever
+	float3 Refl = reflect(Rd, N);
+	float3 Prefiltered = SDFSkyColor(lerp(Refl, N, Rough * 0.5), Rough); // unnormalized, same as prototype
+	float3 DFG = SDFEnvBRDFApprox(F0, Rough, NoV);
+
+	Col += Diff * Irradiance * AO * AmbientInt * MIblD;
+	Col += Prefiltered * DFG * SDFSpecularAO(NoV, AO, A) * AmbientInt * MIblS;
+
+	return Col;
+}
+
+// The once-per-pixel tail of the prototype's mainImage: mapShaded, calcNormal, shade
+// Shared by the payload and DBG_FURNACE so the error view measures exactly what ships
+float3 SDFShadeHit(FSDFRay Ray, float T, out int Id)
+{
+	float3 P = Ray.Origin + Ray.Direction * T;
+
+	FSDFMaterial Mat;
+	SDFMapShaded(P, T, Mat, Id);
+
+	float3 N = SDFCalcNormalScene(P, T);
+
+	return SDFShade(SDFTranslatedToScene(P), N, SDFTranslatedToSceneDir(Ray.Direction), Mat, T);
+}

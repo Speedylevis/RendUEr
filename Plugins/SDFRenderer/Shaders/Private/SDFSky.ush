@@ -1,0 +1,62 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+
+// Prototype sky in scene space (+Y up)
+// Never drawn as background, a miss discards so the raster scene survives
+// Lives only as the IBL source inside SDFShade
+
+#define SDF_FURNACE_L 1.0 // constant environment radiance
+
+static const float3 SDF_SUN_DIR = float3(-0.562, 0.723, 0.402); // == normalize(lights[0].position)
+static const float3 SDF_SUN_COLOR = float3(1.00, 0.92, 0.80);
+static const float  SDF_SUN_INTENSITY = 10.0;
+static const float SDF_SUN_COS_INNER = 0.990;
+static const float SDF_SUN_COS_OUTER = 0.975;
+static const float SDF_SUN_GLOW_POW = 10.0;
+static const float SDF_SUN_GLOW_INT = 0.55;
+
+static const float3 SDF_SKY_ZENITH = float3(0.09, 0.16, 0.34); // deep blue overhead
+static const float3 SDF_SKY_HORIZON = float3(0.55, 0.60, 0.68); // pale, desaturated
+static const float3 SDF_SKY_GROUND = float3(0.11, 0.11, 0.13); // approx floor's average albedo
+static const float3 SDF_SKY_LOD_KNEE = 0.7;
+
+// Low frequency only, no disc
+// Safe as a diffuse irradiance probe
+// Blur 0 = sharp, 1 = fully diffuse
+float3 SDFSkyGradient(float3 Rd, float Blur)
+{
+	if (SDFIsFurnace()) { return SDF_FURNACE_L.xxx; }
+	
+	float Up = clamp(Rd.y, -1.0, 1.0);
+	float3 C = lerp(SDF_SKY_HORIZON, SDF_SKY_ZENITH, pow(saturate(Up), 0.55));
+	
+	// Prototype: smoothstep(0.0, -band, up), reversed edges
+	// Rewritten with ordered edges
+	// s(1-t) == 1-s(t) makes the two identical
+	float Band = lerp(0.18, 0.85, Blur);
+	C = lerp(C, SDF_SKY_GROUND, 1.0 - smoothstep(-Band, 0.0, Up));
+	
+	float GlowPow = lerp(SDF_SUN_GLOW_POW, 1.5, Blur);
+	C += SDF_SUN_COLOR * SDF_SUN_GLOW_INT * pow(saturate(dot(Rd, SDF_SUN_DIR)), GlowPow);
+	return C;
+}
+
+// Full detail including the disc
+// Sharp reflections only, never a background
+float3 SDFSkySharp(float3 Rd)
+{
+	if (SDFIsFurnace()) { return SDF_FURNACE_L.xxx; }
+	
+	return SDFSkyGradient(Rd, 0.0)
+		+ SDF_SUN_COLOR * SDF_SUN_INTENSITY
+		* smoothstep(SDF_SUN_COS_OUTER, SDF_SUN_COS_INNER, dot(Rd, SDF_SUN_DIR));
+}
+
+// Roughness-aware sample
+// rough 0 -> sharp, rough >= knee -> smooth
+float3 SDFSkyColor(float3 Rd, float Rough)
+{
+	float Blur = smoothstep(0.0, SDF_SKY_LOD_KNEE, Rough);
+	return lerp(SDFSkySharp(Rd), SDFSkyGradient(Rd, Blur), Blur);
+}

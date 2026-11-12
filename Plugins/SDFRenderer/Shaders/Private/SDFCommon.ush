@@ -2,6 +2,7 @@
 
 #include "/Engine/Public/Platform.ush"
 #include "/Engine/Private/Common.ush"
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
 
 Texture2D SceneDepthTexture;
 
@@ -34,7 +35,12 @@ float BlendScale;
 
 float NormalEpsMul;
 
+float FurnaceMetallic;
+uint ShadeMask;
+
 int DebugMode;
+
+bool SDFIsFurnace() { return SceneSelect == SDF_SCENE_FURNACE; }
 
 struct FSDFRay
 {

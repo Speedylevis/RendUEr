@@ -1,0 +1,74 @@
+﻿#pragma once
+
+// Filament conventions, ported 1:1 from the prototype's PBR block
+// Prefixed: UE's BRDF.ush has D_GGX / F_Schlick / EnvBRDFApprox
+// with different signatures and roughness conventions,
+// and this attempts to avoid a silent overload bug
+
+#define SDF_INV_PI		0.31830988618
+#define SDF_MIN_ROUGH	0.045 // fp32 floor (0.089) if this ever goes half precision
+#define SDF_LIGHT_RANGE	4000.0 // windowed inverse-square cutoff
+#define SDF_LIGHT_REF	900.0 // distance at which atten == 1
+
+// GGX / Trowbridge-Reitz
+// A is LINEAR roughness (perceptual squared)
+// Same as D_GGX function in BRDF.ush line 311
+float SDF_D_GGX(float NoH, float A)
+{
+	float A2 = A * A;
+	float F = (NoH * A2 - NoH) * NoH + 1.0;
+	return A2 / (PI * F * F);
+}
+
+// Height-correlated Smith
+// Returns G / (4 NoL NoV),
+// so the BRDF is D*V*F with no /4
+// Same as Vis_SmithJoint function in BRDF.ush line 382
+float SDF_V_SmithGGXCorrelated(float NoV, float NoL, float A)
+{
+	float A2 = A * A;
+	float GV = NoL * sqrt(NoV * NoV * (1.0 - A2) + A2);
+	float GL = NoV * sqrt(NoL * NoL * (1.0 - A2) + A2);
+	return 0.5 / max(GV + GL, 1e-5);
+}
+
+// Same as F_Schlick in BRDF line 412 except:
+// pow(1-u, 5) as multiplies:
+// same value, and no X3571 "pow of possible negative" warning
+float3 SDF_F_Schlick(float U, float3 F0)
+{
+	float X = 1.0 - U;
+	float X2 = X * X;
+	float F = X2 * X2 * X;
+	return F0 + (1.0 - F0) * F;
+}
+
+// Karis' analytic split-sum DFG, stands in for a BRDF LUT
+// Same as EnvBRDFApprox in BRDF.ush line 633 (with F90=1)
+float3 SDFEnvBRDFApprox(float3 F0, float Rough, float NoV)
+{
+	const float4 C0 = float4(-1.0, -0.0275, -0.572, 0.022);
+	const float4 C1 = float4(1.0, 0.0425, 1.04, -0.04);
+	float4 R = Rough * C0 + C1;
+	float A004 = min(R.x * R.x, exp2(-9.28 * NoV)) * R.x + R.y;
+	float2 AB = float2(-1.04, 1.04) * A004 + R.zw;
+	return F0 * AB.x + AB.y;
+}
+
+// Filament specular occlusion, stops AO from killing grazing highlights
+// max(...,0) only silences the pow warning
+// NoV + AO is never negative
+float SDFSpecularAO(float NoV, float AO, float A)
+{
+	return saturate(pow(max(NoV + AO, 0.0), exp2(-16.0 * A - 1.0)) - 1.0 + AO);
+}
+
+// Used to simulate light falloff based on distance
+// Windowed inverse-square, normalized so a surface at SDF_LIGHT_REF gets ~1.0
+float SDFDistanceAtten(float Dist)
+{
+	float D2 = Dist * Dist;
+	float F = D2 / (SDF_LIGHT_RANGE * SDF_LIGHT_RANGE);
+	float W = saturate(1.0 - F * F);
+	return (W * W) * (SDF_LIGHT_REF * SDF_LIGHT_REF) / max(D2, 1.0);
+}
