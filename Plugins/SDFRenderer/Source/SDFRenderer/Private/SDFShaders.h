@@ -41,6 +41,11 @@ public:
 		SHADER_PARAMETER(float, NormalEpsMul)
 		SHADER_PARAMETER(float, FurnaceMetallic)
 		SHADER_PARAMETER(uint32, ShadeMask)	
+		SHADER_PARAMETER(int32, ShadowEnable)
+		SHADER_PARAMETER(int32, AOEnable)
+		SHADER_PARAMETER(float, SurfOffsetMul)
+		SHADER_PARAMETER(float, ShadowEpsMul)
+		SHADER_PARAMETER(float, AOScale)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 

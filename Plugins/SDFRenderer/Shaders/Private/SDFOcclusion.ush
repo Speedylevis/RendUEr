@@ -1,0 +1,95 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFScene.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
+
+// Everything here is TRANSLATED WORLD, because every function calls SDFMap
+// Distances are identical in scene space and translated world (the swizzle is orthogonal),
+// so the world-unit quantities like AOScale and the light distance carry over unchanged
+
+#define SDF_MAX_SHADOW_STEPS 32 // prototype MAX_SHADO_STEPS, loop bound
+#define SDF_SHADOW_DIV_GUARD 1e-4 // pure divide guard, NOT a distance threshold
+#define SDF_AO_TAPS 5
+
+// Prototype shade() preamble: eps, offset, shadowEps, origin
+// Derived from the PRIMARY ray's SDF_AO_TAPS, so secondary rays inherit its pixel footprint
+// That footprint now comes from the rederived SDFHitEps, not the prototype's,
+// which is why both multipliers are CVars instead of constants
+
+// The shadow march's effective start is Offset along N, then a further Offset along L (MinT),
+// so it begins about Offset * |N + L| from the surface
+// Once that exceeds an occluder's thickness the ray starts past it,
+// which is why a large Offset erodes shadows rather than detaching them
+struct FSDFSecondary
+{
+	float3 Origin; // translated world, pushed off the surface along N
+	float Offset; // also the shadow march's MinT, same as the prototype
+	float ShadowEps;
+};
+
+FSDFSecondary SDFSecondarySetup(float3 PTranslated, float3 NTranslated, float T)
+{
+	const float Eps = SDFHitEps(T);
+	
+	FSDFSecondary S;
+	S.Offset = Eps * SurfOffsetMul;
+	S.ShadowEps = Eps * ShadowEpsMul;
+	S.Origin = PTranslated + NTranslated * S.Offset;
+	return S;
+}
+
+// Prototype softShadow(), improved-penumbra variant
+// Ro, Rd translated world, Rd unit
+// K = light softness, larger = sharper
+// [loop] for the same reason as the march: SDFMap carries the full primitive loop
+float SDFSoftShadow(float3 Ro, float3 Rd, float MinT, float MaxT, float K, float Eps)
+{
+	float Res = 1.0;
+	float T = MinT;
+	float PH = 1e20;
+	
+	[loop]
+	for (int i = 0; i < SDF_MAX_SHADOW_STEPS; i++)
+	{
+		// Prototype loop condition: i < MAX && t < maxT
+		if (T >= MaxT) { break; }
+		
+		float H = SDFMap(Ro + Rd * T);
+		
+		// Signed field: a start point in the offset pushed INSIDE an occluder gives H < 0,
+		// so it reads as blocked immediately
+		// A depth comparison has no inside,
+		// which is why shadow-map bias detaches contact shadows and this can't 
+		if (H < Eps) { return 0.0; }
+		
+		float Y = H * H / (2.0 * PH);
+		float D = sqrt(max(H * H - Y * Y, 0.0));
+		Res = min(Res, K * D / max(T - Y, SDF_SHADOW_DIV_GUARD));
+		
+		PH = H;
+		T += H;
+	}
+	
+	return saturate(Res);
+}
+
+// Prototype calcAO(), 5 taps along N
+// Called with the hit point itself, not the offset origin (same as prototype)
+float SDFCalcAO(float3 PTranslated, float3 NTranslated)
+{
+	float Occ = 0.0;
+	float Sca = 1.0;
+	
+	[loop]
+	for (int i = 0; i < SDF_AO_TAPS; i++)
+	{
+		// 4.0 is SDF_AO_TAPS - 1, kept literal to match prototype
+		float HR = (0.01 + 0.12 * float(i) / 4.0) * AOScale;
+		float DD = SDFMap(PTranslated + NTranslated * HR);
+		Occ += (HR - DD) * Sca;
+		Sca *= 0.95;
+	}
+	
+	return saturate(1.0 - 3.0 * Occ / AOScale);
+}

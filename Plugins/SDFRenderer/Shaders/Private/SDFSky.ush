@@ -19,7 +19,7 @@ static const float SDF_SUN_GLOW_INT = 0.55;
 static const float3 SDF_SKY_ZENITH = float3(0.09, 0.16, 0.34); // deep blue overhead
 static const float3 SDF_SKY_HORIZON = float3(0.55, 0.60, 0.68); // pale, desaturated
 static const float3 SDF_SKY_GROUND = float3(0.11, 0.11, 0.13); // approx floor's average albedo
-static const float3 SDF_SKY_LOD_KNEE = 0.7;
+static const float SDF_SKY_LOD_KNEE = 0.7;
 
 // Low frequency only, no disc
 // Safe as a diffuse irradiance probe

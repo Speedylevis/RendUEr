@@ -176,6 +176,15 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	// Clamp so a typo can't push F0 outside [0.04, 1]
 	PassParameters->FurnaceMetallic = FMath::Clamp(SDFCVars::FurnaceMetallic.GetValueOnRenderThread(), 0.0f, 1.0f);
 
+	// Occlusion
+	PassParameters->ShadowEnable = SDFCVars::Shadows.GetValueOnRenderThread();
+	PassParameters->AOEnable = SDFCVars::AO.GetValueOnRenderThread();
+	// 0 is allowed on purpose as the acne demonstration
+	PassParameters->SurfOffsetMul = FMath::Max(0.0f, SDFCVars::SurfOffsetMul.GetValueOnRenderThread());
+	PassParameters->ShadowEpsMul = FMath::Max(0.0f, SDFCVars::ShadowEpsMul.GetValueOnRenderThread());
+	// SDFCalcAO divides by this
+	PassParameters->AOScale = FMath::Max(1.0f, SDFCVars::AOScale.GetValueOnRenderThread());
+	
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FSDFRaymarchPS> PixelShader(ShaderMap);
 

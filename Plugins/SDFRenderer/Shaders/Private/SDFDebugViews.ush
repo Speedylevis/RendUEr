@@ -414,6 +414,63 @@ bool SDFDebugView(
 			return true;
 		}
 	
+	case DBG_SHADOW:
+		{
+			// R, G, B = shadow visibility of lights 0, 1, 2 (key, fill, rim)
+			// White = lit by all three, a hue = shadowed from the missing channels
+			// Black = facing away from every light, or fully shadowed
+			// Respects r.SDF.Shadows, so it shows that the payload actually uses
+			// Acne reads as per-channel speckle on lit faces (SurfOffsetMul too small)
+			// Too large an offset shrinks shadows from their far ends instead of detaching them:
+			// near a contact the start point lands inside the occluder and is blocked on step one
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			if (Res.Status += MARCH_HIT) { discard; }
+			
+			float3 PT = Ray.Origin + Ray.Direction * Res.T;
+			float3 P = SDFTranslatedToScene(PT);
+			float3 N = SDFCalcNormalScene(PT, Res.T);
+			FSDFSecondary Sec = SDFSecondarySetup(PT, SDFSceneToTranslatedDir(N), Res.T);
+			
+			float3 C = 0.0;
+			
+			[loop]
+			for (int i = 0; i < SDF_NUM_LIGHTS; i++)
+			{
+				const FSDFLight Light = GSDFLights[i];
+				float3 ToLight = Light.Position - P;
+				float Dist = length(ToLight);
+				float3 L = ToLight / Dist;
+				
+				if (dot(N,L) <= 0.0) { continue; }
+				
+				// Mask instead of C[i]
+				// Avoids dynamic indexing of a local vector
+				C += float3(i == 0, i == 1, i == 2) * SDFShadowTerm(Light, L, Dist, Sec);
+			}
+			
+			OutColor = float4(C, 1.0);
+			
+			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			return true;
+		}
+	
+	case DBG_AO:
+		{
+			// Grayscale AO, white = unoccluded
+			// Respects r.SDF.AO, and is white in the furnace by design
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			if (Res.Status != MARCH_HIT) { discard; }
+			
+			float3 PT = Ray.Origin + Ray.Direction * Res.T;
+			float3 NT = SDFCalcNormalWorld(PT, Res.T);
+			float AO = SDFAOTerm(PT, NT);
+			
+			OutColor = float4(AO, AO, AO, 1.0);
+			
+			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			return true;
+		}
+	
 	default:
 		OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
 		return true;

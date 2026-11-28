@@ -8,8 +8,15 @@
 #include "/Plugin/SDFRenderer/Private/SDFMaterial.ush"
 #include "/Plugin/SDFRenderer/Private/SDFSky.ush"
 #include "/Plugin/SDFRenderer/Private/SDFBRDF.ush"
+#include "/Plugin/SDFRenderer/Private/SDFOcclusion.ush"
 
-// Everything here is SCENE SPACE (prototype axes, +Y up)
+// Used to test register pressure theory on difference between R9 and R10 recorded data
+#define SDF_OCCLUSION 1
+
+// Shading is SCENE SPACE (prototype axes, +Y up), occlusion is TRANSLATED WORLD
+// SDFMap only accepts translated world, so shadows and AO rays are built there and nothing else crosses over:
+// one position conversion in, two direction conversions out
+
 // SDFTranslatedToScene is orthogonal with det -1, and shade() only uses dot / reflect / normalize,
 // all of which commute with it, so no term needs a handedness fix
 // (A cross product would flip sign, either keep it without one or convert first)
@@ -36,14 +43,44 @@ static const FSDFLight GSDFLights[SDF_NUM_LIGHTS] = {
 
 float SDFShadeBit(uint Bit) { return (ShadeMask & Bit) != 0 ? 1.0 : 0.0; }
 
-// P, N, Rd in scene space
-// T is distance along the ray (eps for rung 10's secondary rays)
+// r.SDF.AO, or the furnace -> 1.0
+// The prototype hard-codes ao = 1 in the furnace so the error view measure the BRDF alone
+float SDFAOTerm(float3 PTranslated, float3 NTranslated)
+{
+#if SDF_OCCLUSION
+	if (AOEnable == 0 || SDFIsFurnace()) { return 1.0; }
+	return SDFCalcAO(PTranslated, NTranslated);
+#else
+	return 1.0;
+#endif
+}
+
+// r.SDF.Shadows 0, or a light that doesn't cast -> 1.0
+// LScene is the scene-space unit vector toward the light, Dist is the scene-space distance
+float SDFShadowTerm(FSDFLight Light, float3 LScene, float Dist, FSDFSecondary Sec)
+{
+#if SDF_OCCLUSION
+	if (ShadowEnable == 0 || Light.CastsShadow == 0) { return 1.0; }
+	return SDFSoftShadow(Sec.Origin, SDFSceneToTranslatedDir(LScene), Sec.Offset, Dist, Light.Softness, Sec.ShadowEps);
+#else
+	return 1.0;
+#endif
+}
+
+// PTranslated is the march hit point in translated world
+// N, Rd in scene space
+// T is distance along the ray, sets the secondary-ray epsilons
 // Returns linear radiance
 // UE handles post processing so no exposure, no tonemap, no gamma
-float3 SDFShade(float3 P, float3 N, float3 Rd, FSDFMaterial Mat, float T)
+float3 SDFShade(float3 PTranslated, float3 N, float3 Rd, FSDFMaterial Mat, float T)
 {
 	const bool bFurnace = SDFIsFurnace();
 
+	// Derived here rather than passed in alongside PTranslated,
+	// so the shading point and the occlusion origin can never describe different points
+	const float3 P = SDFTranslatedToScene(PTranslated);
+	const float3 NT = SDFSceneToTranslatedDir(N);
+	
 	float3 V = -Rd;
 	float NoV = max(dot(N, V), 1e-4);
 
@@ -54,8 +91,7 @@ float3 SDFShade(float3 P, float3 N, float3 Rd, FSDFMaterial Mat, float T)
 	float3 F0 = lerp(DielF0.xxx, Mat.Albedo, Mat.Metallic);
 	float3 Diff = Mat.Albedo * (1.0 - Mat.Metallic);
 
-	// RUNG 10: calcAO(P, N) here, 1.0 in the furnace
-	float AO = 1.0;
+	float AO = SDFAOTerm(PTranslated, NT);
 
 	const float MDirD = SDFShadeBit(SDF_SHADE_DIRECT_DIFFUSE);
 	const float MDirS = SDFShadeBit(SDF_SHADE_DIRECT_SPEC);
@@ -68,7 +104,9 @@ float3 SDFShade(float3 P, float3 N, float3 Rd, FSDFMaterial Mat, float T)
 	// None in the furnace because it tests the environment term alone
 	if (!bFurnace)
 	{
-		// [loop] now so rung 10's softshadow march doesn't get unrolled 3x
+		const FSDFSecondary Sec = SDFSecondarySetup(PTranslated, NT, T);
+		
+		// [loop] so the softshadow march doesn't get unrolled 3x
 		[loop]
 		for (int i = 0; i < SDF_NUM_LIGHTS; i++)
 		{
@@ -80,9 +118,11 @@ float3 SDFShade(float3 P, float3 N, float3 Rd, FSDFMaterial Mat, float T)
 
 			float NoL = dot(N, L);
 			if (NoL <= 0.0) { continue; }
-
-			// RUNG 10: softshadow(P + N*offset, L, offset, Dist, Light.Softness, shadowEps)
-			float S = 1.0;
+			
+			float S = SDFShadowTerm(Light, L, Dist, Sec);
+			
+			// Prototype early-out: skip BRDF entirely for a fully occluded light
+			if (S <= 0.0) { continue; }
 
 			float3 H = normalize(L + V);
 			float NoH = saturate(dot(N, H));
@@ -126,5 +166,5 @@ float3 SDFShadeHit(FSDFRay Ray, float T, out int Id)
 
 	float3 N = SDFCalcNormalScene(P, T);
 
-	return SDFShade(SDFTranslatedToScene(P), N, SDFTranslatedToSceneDir(Ray.Direction), Mat, T);
+	return SDFShade(P, N, SDFTranslatedToSceneDir(Ray.Direction), Mat, T);
 }

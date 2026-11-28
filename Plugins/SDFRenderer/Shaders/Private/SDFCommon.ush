@@ -38,6 +38,12 @@ float NormalEpsMul;
 float FurnaceMetallic;
 uint ShadeMask;
 
+int ShadowEnable;
+int AOEnable;
+float SurfOffsetMul;
+float ShadowEpsMul;
+float AOScale;
+
 int DebugMode;
 
 bool SDFIsFurnace() { return SceneSelect == SDF_SCENE_FURNACE; }

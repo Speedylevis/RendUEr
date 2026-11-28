@@ -14,34 +14,32 @@ namespace SDFCVars
 	};
 	
 	const FSDFDebugModeInfo GDebugModes[] = {
-		{ DBG_DEFAULT,		TEXT("default (payload)") },
+		{ DBG_DEFAULT,	TEXT("default (payload)") },
 		{ DBG_STEPS_BW,	TEXT("step count, greyscale") },
-		{ DBG_STEPS_C,		TEXT("step count, heatmap") },
+		{ DBG_STEPS_C,	TEXT("step count, heatmap") },
 		{ DBG_STATUS,		TEXT("march status") },
 		{ DBG_DEPTH,		TEXT("linear depth, SDF over raster") },
 		{ DBG_PRIM,		TEXT("primitive ID") },
-		{ DBG_NORMAL,		TEXT("surface normal, [rung 8]") },
+		{ DBG_NORMAL,		TEXT("surface normal") },
 		{ DBG_CALLS,		TEXT("total field evaluations") },
-		{ DBG_DRIFT,		TEXT("map/mapShaded drift, [rung 9]") },
-		{ DBG_FURNACE,		TEXT("white furnace, [rung 9]") },
+		{ DBG_DRIFT,		TEXT("map vs mapShaded distance drift (black = agree)") },
+		{ DBG_FURNACE,	TEXT("white furnace error, needs r.SDF.Scene 2") },
 		{ DBG_DISC,		TEXT("rung-0 test disc") },
 		{ DBG_FLAT,		TEXT("flat magenta)") },
-		{ DBG_HEATMAP,		TEXT("heatmap ramp") },
-		{ DBG_IDCOLOR,		TEXT("IdColor swatches") },
+		{ DBG_HEATMAP,	TEXT("heatmap ramp") },
+		{ DBG_IDCOLOR,	TEXT("IdColor swatches") },
 		{ DBG_SCREENUV,	TEXT("screen UV") },
 		{ DBG_RAYDIR,		TEXT("ray direction") },
 		{ DBG_RECON,		TEXT("ray/raster reconstruction difference, per axis") },
 		{ DBG_RAY_T,		TEXT("t along ray") },
-		{ DBG_RECON_SPLIT,	TEXT("reconstruction diff, relative to t") },
-		{ DBG_DEPTH_DELTA,	TEXT("signed SDF-vs-scene depth") },
+		{ DBG_RECON_SPLIT,TEXT("reconstruction diff, relative to t") },
+		{ DBG_DEPTH_DELTA,TEXT("signed SDF-vs-scene depth") },
 		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") },
-		{ DBG_CSG,			TEXT("cutter check")},
-		{ DBG_PRIMBUF,		TEXT("prim buffer vs ref table, per field") },
-		{ DBG_NORMAL,		TEXT("surface normal, scene space (prototype colors)") },
+		{ DBG_CSG,		TEXT("cutter check")},
+		{ DBG_PRIMBUF,	TEXT("prim buffer vs ref table, per field") },
 		{ DBG_NORMAL_WORLD,TEXT("surface normal, UE world axes (gizmo colors)") },
-		{ DBG_NORMAL_ERR,	TEXT("normal angular error vs analytic / central diff") },
-		{ DBG_DRIFT,		TEXT("map vs mapShaded distance drift (black = agree)") },
-		{ DBG_FURNACE,		TEXT("white furnace error, needs r.SDF.Scene 2") }
+		{ DBG_SHADOW,		TEXT("shadow visibility, RGB = key/fill/rim") },
+		{ DBG_AO,			TEXT("ambient occlusion, grayscale")	}
 	};
 	
 	FString BuildDebugHelp()
@@ -250,5 +248,38 @@ namespace SDFCVars
 		TEXT("Metallic of the furnace spheres\n")
 		TEXT("1: conductor variant, 0: dielectric variant.\n")
 		TEXT("Dielectric shows a gain: Filament omits Fd *= (1-F).\n"),
+		ECVF_RenderThreadSafe);
+	
+	/* SHADOWS AND AO */
+	TAutoConsoleVariable<int32> Shadows(
+		TEXT("r.SDF.Shadows"), 1,
+		TEXT("Soft shadows from the punctual lights.\n")
+		TEXT("0: visibility = 1 for every light (rung 9 image)."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> AO(
+		TEXT("r.SDF.AO"), 1,
+		TEXT("SDF ambient occlusion on the IBL terms.\n")
+		TEXT("0: AO = 1 (rung 9 image). Always 1 in the furnace."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> SurfOffsetMul(
+		TEXT("r.SDF.SurfMulOffset"), 3.0f,
+		TEXT("Secondary-ray origin offset along N, x hit epsilon (prototype SURF_OFFSET_MUL).\n")
+		TEXT("Too small (acne): 0 starts shadow rays on the surface and self-shadows everything.\n")
+		TEXT("Too large: shadows shrink from their far ends, thin occluders lose them first.\n")
+		TEXT("Contact shadows never detach: a start point pushed inside an occluder reads as blocked."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> ShadowEpsMul(
+		TEXT("r.SDF.ShadowEpsMul"), 2.0f,
+		TEXT("Shadow-ray occluder threshold, x hit epsilon (prototype SHADOW_EPS_MUL).\n")
+		TEXT("Too large: thin gaps read as solid and shadows grow."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<float> AOScale(
+		TEXT("r.SDF.AOScale"), 100.0f,
+		TEXT("AO sampling reach in world units (prototype AO_SCALE).\n")
+		TEXT("Taps span ~0.01-0.13 x this."),
 		ECVF_RenderThreadSafe);
 }

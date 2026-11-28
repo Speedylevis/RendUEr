@@ -70,4 +70,11 @@ namespace SDFCVars
 	/* SHADING */
 	extern TAutoConsoleVariable<int32> ShadeMask;
 	extern TAutoConsoleVariable<float> FurnaceMetallic;
+	
+	/* SHADOWS AND AO */
+	extern TAutoConsoleVariable<int32> Shadows;
+	extern TAutoConsoleVariable<int32> AO;
+	extern TAutoConsoleVariable<float> SurfOffsetMul;
+	extern TAutoConsoleVariable<float> ShadowEpsMul;
+	extern TAutoConsoleVariable<float> AOScale;
 }
