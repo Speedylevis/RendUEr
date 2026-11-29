@@ -8,6 +8,7 @@
 #include "PixelShaderUtils.h"
 #include "../../Source/SDFRenderer/Public/SDFPrimitive.h"
 #include "SDFAuthoredScene.h"
+#include "SDFSceneBounds.h"
 #include "PostProcess/PostProcessInputs.h"
 
 // Registers a named bucket that `stat gpu` and Insights both report against
@@ -16,7 +17,8 @@ DECLARE_GPU_STAT_NAMED(SDFDepthCopy, TEXT("SDF Depth Copy"));
 
 namespace
 {
-	FRDGBufferSRVRef CreatePrimitiveSRV(FRDGBuilder& GraphBuilder, int32 Scene, uint32& OutPrimCount)
+	FRDGBufferSRVRef CreatePrimitiveSRV(FRDGBuilder& GraphBuilder, int32 Scene, float BlendScale,
+		uint32& OutPrimCount, FSDFSceneBounds& OutBounds)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SDF_UploadPrimitives);
 		
@@ -29,8 +31,12 @@ namespace
 		
 		OutPrimCount = static_cast<uint32>(Prims.Num());
 		
+		// From the list as uploaded, before the zero-size padding below
+		// Per frame, so edits and nudges are bounded with no dirty tracking
+		OutBounds = SDFSceneBounds::Compute(Prims, BlendScale);
+		
 		// RDG rejects zero-sized buffers
-		// The shader loops on SDFPrimCount, so this element is never ead
+		// The shader loops on SDFPrimCount, so this element is never read
 		if (Prims.IsEmpty()) { Prims.AddZeroed(); }
 		
 		// ERDGInitialDataFlags::None
@@ -101,8 +107,18 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	}
 
 	const int32 Scene = SDFCVars::Scene.GetValueOnRenderThread();
+	
+	// Clamp >= 0 because a negative K flips smin into smax and prevents the /K guard from working
+	const float BlendScale = FMath::Max(0.0f, SDFCVars::BlendScale.GetValueOnRenderThread());
+	
 	uint32 PrimCount = 0;
-	FRDGBufferSRVRef PrimitivesSRV = CreatePrimitiveSRV(GraphBuilder, Scene, PrimCount);
+	
+	FSDFSceneBounds Bounds;
+	
+	FRDGBufferSRVRef PrimitivesSRV = CreatePrimitiveSRV(GraphBuilder, Scene, BlendScale, PrimCount, Bounds);
+	
+	// The test sphere is drawn from SphereParams, not the buffer, so the buffer's bounds don't describe it
+	if (Scene == SDF_SCENE_TEST_SPHERE) { Bounds = FSDFSceneBounds(); }
 	
 	//RDG_GPU_STAT_SCOPE deprecated, combine event and stat scope into single statement:
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SDFRaymarch, "SDFRaymarch");
@@ -147,8 +163,12 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	PassParameters->GroundEnable = SDFCVars::Ground.GetValueOnRenderThread();
 	PassParameters->CallsVisRange = SDFCVars::CallsVisRange.GetValueOnRenderThread();
 	PassParameters->CSGEnable = SDFCVars::CSG.GetValueOnRenderThread();
-	// Clamp >= 0 because a negative K flips smin into smax and prevents the /K guard from working
-	PassParameters->BlendScale = FMath::Max(0.0f, SDFCVars::BlendScale.GetValueOnRenderThread());
+	
+	PassParameters->BlendScale = BlendScale;
+	
+	PassParameters->SceneBoundsMin = Bounds.Min;
+	PassParameters->SceneBoundsMax = Bounds.Max;
+	PassParameters->SceneBoundsValid = Bounds.bValid ? 1 : 0;
 	
 	PassParameters->MaxDist = SDFCVars::MaxDist.GetValueOnRenderThread();
 	PassParameters->StepScale = SDFCVars::StepScale.GetValueOnRenderThread();

@@ -39,7 +39,8 @@ namespace SDFCVars
 		{ DBG_PRIMBUF,	TEXT("prim buffer vs ref table, per field") },
 		{ DBG_NORMAL_WORLD,TEXT("surface normal, UE world axes (gizmo colors)") },
 		{ DBG_SHADOW,		TEXT("shadow visibility, RGB = key/fill/rim") },
-		{ DBG_AO,			TEXT("ambient occlusion, grayscale")	}
+		{ DBG_AO,			TEXT("ambient occlusion, grayscale")	},
+		{ DBG_BOUNDS,			TEXT("CPU bounds and slab test against march")}
 	};
 	
 	FString BuildDebugHelp()

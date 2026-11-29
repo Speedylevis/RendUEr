@@ -1,5 +1,6 @@
 ﻿#include "SDFAuthoredScene.h"
 #include "SDFCVars.h"
+#include "SDFSceneBounds.h"
 #include "Hal/IConsoleManager.h"
 
 namespace
@@ -176,5 +177,11 @@ static FAutoConsoleCommand GSDFDumpPrimsCmd(
 				P.Params.X, P.Params.Y, P.Params.Z, P.Params.W,
 				P.Op, P.BlendRadius, P.Flags, P.Pad);
 		}
+		
+		// Same clamp as the view extension, so the logged bounds are the uploaded bounds
+		const FSDFSceneBounds B = SDFSceneBounds::Compute(
+			Prims, FMath::Max(0.0f, SDFCVars::BlendScale.GetValueOnGameThread()));
+		UE_LOG(LogTemp, Log, TEXT("SDF.SceneBounds valid %d Min(%.3f, %.3f %.3f) Max(%.3f, %.3f, %.3f)"),
+			B.bValid ? 1 : 0, B.Min.X, B.Min.Y, B.Min.Z, B.Max.X, B.Max.Y, B.Max.Z);
 	})
 );

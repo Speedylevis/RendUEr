@@ -18,6 +18,7 @@
 #include "/Plugin/SDFRenderer/Private/SDFBRDF.ush"
 #include "/Plugin/SDFRenderer/Private/SDFShading.ush"
 #include "/Plugin/SDFRenderer/Private/SDFDebugViews.ush"
+#include "/Plugin/SDFRenderer/Private/SDFBounds.ush"
 
 void MainPS(
 	float4 SvPosition : SV_POSITION,

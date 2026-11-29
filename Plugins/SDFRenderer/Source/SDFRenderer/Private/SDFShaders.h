@@ -46,6 +46,9 @@ public:
 		SHADER_PARAMETER(float, SurfOffsetMul)
 		SHADER_PARAMETER(float, ShadowEpsMul)
 		SHADER_PARAMETER(float, AOScale)
+		SHADER_PARAMETER(FVector3f, SceneBoundsMin)
+		SHADER_PARAMETER(FVector3f, SceneBoundsMax)
+		SHADER_PARAMETER(int32, SceneBoundsValid)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 

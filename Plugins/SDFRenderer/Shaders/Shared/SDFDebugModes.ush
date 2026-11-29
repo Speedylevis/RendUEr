@@ -36,6 +36,7 @@
 #define DBG_NORMAL_WORLD	23
 #define DBG_SHADOW			24
 #define DBG_AO				25
+#define DBG_BOUNDS			26
 
 /* March Statuses */
 #define MARCH_HIT     0

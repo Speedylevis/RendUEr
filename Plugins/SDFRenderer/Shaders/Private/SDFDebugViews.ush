@@ -6,6 +6,7 @@
 #include "/Plugin/SDFRenderer/Private/SDFDebug.ush"
 #include "/Plugin/SDFRenderer/Private/SDFNormal.ush"
 #include "/Plugin/SDFRenderer/Private/SDFShading.ush"
+#include "/Plugin/SDFRenderer/Private/SDFBounds.ush"
 
 #define SDF_DRIFT_TOL			1e-3 // below this is float noise, not divergence
 #define SDF_DRIFT_PRECISION		0.1
@@ -424,7 +425,7 @@ bool SDFDebugView(
 			// Too large an offset shrinks shadows from their far ends instead of detaching them:
 			// near a contact the start point lands inside the occluder and is blocked on step one
 			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
-			if (Res.Status += MARCH_HIT) { discard; }
+			if (Res.Status != MARCH_HIT) { discard; }
 			
 			float3 PT = Ray.Origin + Ray.Direction * Res.T;
 			float3 P = SDFTranslatedToScene(PT);
@@ -468,6 +469,67 @@ bool SDFDebugView(
 			OutColor = float4(AO, AO, AO, 1.0);
 			
 			if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			return true;
+		}
+	
+	case DBG_BOUNDS:
+		{
+			// Checks the CPU bounds and the slab test against the real march
+			// Nothing on the payload path reads them yet
+			// Black = ray misses the box
+			// Blue = ray passes through the box (its screen footprint)
+			// Gray = hit on an unbounded primitive (ground), blue-tinted inside the footprint
+			// IdColor = hit on a bounded primitive, inside the box and inside [TEnter, TExit]
+			// Magenta = FAILURE: a bounded hit outside the box, or outside the slab interval
+			if (SceneBoundsValid == 0)
+			{
+				OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
+				return true;
+			}
+			
+			float3 Ro = SDFTranslatedToScene(Ray.Origin);
+			float3 Rd = SDFTranslatedToSceneDir(Ray.Direction);
+			float TEnter, TExit;
+			bool bThrough = SDFRayAABB(Ro, Rd, SceneBoundsMin, SceneBoundsMax, TEnter, TExit);
+			
+			float3 Tint = bThrough ? float3(0.0, 0.0, 0.35) : float3(0.0, 0.0, 0.0);
+			float3 C = Tint;
+			
+			FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+			if (Res.Status == MARCH_HIT)
+			{
+				float3 PT = Ray.Origin + Ray.Direction * Res.T;
+				int Id;
+				SDFMapId(PT, Id);
+				
+				bool bBounded = Id >= 0 && (SDFPrimitives[Id].Flags & SDF_PRIM_FLAG_UNBOUNDED) == 0;
+				if (bBounded)
+				{
+					// A hit is accepted up to Eps from the true surface,
+					// so a correct hit lies inside the box padded by Eps
+					// Padding the box rather than T keeps the slack perpendicular to the face,
+					// which is what the hit test guarantees
+					// T slack shrinks at grazing angles
+					float Eps = SDFHitEps(Res.T);
+					
+					float3 PadMin = SceneBoundsMin - Eps;
+					float3 Padmax = SceneBoundsMax + Eps;
+					
+					float Outside = SDFAABBExterior(SDFTranslatedToScene(PT), SceneBoundsMin, SceneBoundsMax);
+					
+					float TEnterP, TExitP;
+					
+					bool bInSlab = SDFRayAABB(Ro, Rd, PadMin, Padmax, TEnterP, TExitP)
+						&& Res.T >= TEnterP && Res.T <= TExitP;
+					
+					C = (Outside <= Eps && bInSlab) ? IdColor(Id) : float3(1.0, 0.0, 1.0);
+				}
+				else { C = float3(0.25, 0.25, 0.25) + Tint; }
+				
+				if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			}
+			
+			OutColor = float4(C, 1.0);
 			return true;
 		}
 	

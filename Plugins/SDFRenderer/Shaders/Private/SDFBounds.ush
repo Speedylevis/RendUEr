@@ -1,0 +1,35 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+
+// Everything here is SCENE SPACE, the frame bounds were computed in
+// The scene swizzle is orthogonal, so scene-space t equals translated-world t
+
+// Prototype sdAABBExterior()
+// Exact distance from outside, 0 everywhere inside
+// A lower bound on the distance to anything the box contains, never an SDF of the contents:
+// returning it unguarded is the "solid box" failure, since every ray entering the box reads D = 0
+float SDFAABBExterior(float3 P, float3 BMin, float3 BMax)
+{
+	return length(max(max(BMin - P, P - BMax), 0.0));
+}
+
+// Slab test
+// TEnter is clamped to 0, so a camera inside the box gets [0, TExit]
+// False if the ray misses or the box is entirely behind the origin
+bool SDFRayAABB(float3 Ro, float3 Rd, float3 BMin, float3 BMax, out float TEnter, out float TExit)
+{
+	// An axis-parallel ray starting on a slab plane gives 0 * inf = NaN
+	// Nudge exact zeroes rather than depend on min/max NaN behavior
+	float3 SafeRd = Rd + (float3)(abs(Rd) < 1e-8) * 1e-8;
+	float3 InvD = 1.0 / SafeRd;
+	
+	float3 T0 = (BMin - Ro) * InvD;
+	float3 T1 = (BMax - Ro) * InvD;
+	float3 TNear = min(T0, T1);
+	float3 TFar = max(T0, T1);
+	
+	TEnter = max(max(TNear.x, TNear.y), max(TNear.z, 0.0));
+	TExit = min(min(TFar.x, TFar.y), TFar.z);
+	return TEnter <= TExit;
+}

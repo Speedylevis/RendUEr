@@ -44,6 +44,12 @@ float SurfOffsetMul;
 float ShadowEpsMul;
 float AOScale;
 
+// Scene-space AABB over every bounded primitive, computed on the CPU per upload
+// SceneBoundsValid == 0 (test sphere, empty list): every consumer must fall back to no culling
+float3 SceneBoundsMin;
+float3 SceneBoundsMax;
+int SceneBoundsValid;
+
 int DebugMode;
 
 bool SDFIsFurnace() { return SceneSelect == SDF_SCENE_FURNACE; }
