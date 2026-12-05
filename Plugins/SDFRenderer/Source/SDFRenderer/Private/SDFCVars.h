@@ -77,4 +77,11 @@ namespace SDFCVars
 	extern TAutoConsoleVariable<float> SurfOffsetMul;
 	extern TAutoConsoleVariable<float> ShadowEpsMul;
 	extern TAutoConsoleVariable<float> AOScale;
+	
+	/* RANDOM SCENE */
+	// Generator inputs, r.SDF.Scene 3
+	// Seed + count (+ intersect toggle) fully reproduce a batch
+	extern TAutoConsoleVariable<int32> RandomSeed;
+	extern TAutoConsoleVariable<int32> RandomCount;
+	extern TAutoConsoleVariable<int32> RandomIntersect;
 }

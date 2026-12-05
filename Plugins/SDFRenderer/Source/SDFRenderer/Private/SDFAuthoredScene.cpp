@@ -1,29 +1,14 @@
 ﻿#include "SDFAuthoredScene.h"
 #include "SDFCVars.h"
 #include "SDFSceneBounds.h"
+#include "SDFRandomScene.h"
 #include "Hal/IConsoleManager.h"
 
 namespace
 {
-	FVector4f QuatIdentity() { return FVector4f(0.0f, 0.0f, 0.0f, 1.0f); }
-	
-	// POD classes do not have constructors or destructors
-	// Every field is set explicitly (Pad included)
-	// No uninitialized bytes ever reach the GPU or the bitwise compare
-	FSDFPrimitive MakePrim(const FVector3f& Position, int32 Type, const FVector4f& Rotation,
-		const FVector4f& Params, int32 Op, float BlendRadius, int32 Flags)
-	{
-		FSDFPrimitive P;
-		P.Position = Position;
-		P.Type = Type;
-		P.Rotation = Rotation;
-		P.Params = Params;
-		P.Op = Op;
-		P.BlendRadius = BlendRadius;
-		P.Flags = Flags;
-		P.Pad = 0;
-		return P;
-	}
+	// QuatIdentity() and MakePrim() definitions replaced with utility functions in SDFPrimitive.h
+	using SDFPrimUtil::QuatIdentity;
+	using SDFPrimUtil::MakePrim;	
 	
 	// Literal-for-literal copy of GReferencePrims in SDFScene.ush, change both or neither
 	// DBG_PRIMBUF compares the two bit for bit
@@ -132,12 +117,22 @@ TConstArrayView<FSDFPrimitive> SDFAuthoredScene::GetFurnace()
 	return Furnace;
 }
 
-void SDFAuthoredScene::BuildFrameList(TArray<FSDFPrimitive>& Out, int32 Scene, int32 NudgeIndex, float NudgeX)
+void SDFAuthoredScene::BuildFrameList(TArray<FSDFPrimitive>& Out, int32 Scene,
+	const FSDFRandomSceneParams& Random, int32 NudgeIndex, float NudgeX)
 {
-	const TConstArrayView<FSDFPrimitive> Source = (Scene == SDF_SCENE_FURNACE) ? GetFurnace() : GetAuthored();
+	if (Scene == SDF_SCENE_RANDOM)
+	{
+		// Cached, regenerated only when (seed, count, intersects) changes
+		// Copy and upload stay per frame, so nudges and bounds behave exactly as in the authored scene
+		SDFRandomScene::CopyCached(Out, Random);
+	}
+	else
+	{
+		const TConstArrayView<FSDFPrimitive> Source = (Scene == SDF_SCENE_FURNACE) ? GetFurnace() : GetAuthored();
 	
-	Out.Reset(Source.Num());
-	Out.Append(Source.GetData(), Source.Num());
+		Out.Reset(Source.Num());
+		Out.Append(Source.GetData(), Source.Num());
+	}
 	
 	// Scene-space X = UE +Y (right)
 	if (NudgeX != 0.0f && Out.IsValidIndex(NudgeIndex))
@@ -151,12 +146,22 @@ static FAutoConsoleCommand GSDFDumpPrimsCmd(
 	TEXT("Log the primitive list exactly as the next frame uploads it (nudge applied), with strides and offsets."),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
+		const int32 Scene = SDFCVars::Scene.GetValueOnGameThread();
+		const FSDFRandomSceneParams Random = SDFRandomScene::ReadParams();
+		
 		TArray<FSDFPrimitive> Prims;
 		SDFAuthoredScene::BuildFrameList(
 			Prims,
-			SDFCVars::Scene.GetValueOnGameThread(),
+			Scene,
+			Random,
 			SDFCVars::NudgePrim.GetValueOnGameThread(),
 			SDFCVars::NudgeX.GetValueOnGameThread());
+		
+		if (Scene == SDF_SCENE_RANDOM)
+		{
+			UE_LOG(LogTemp, Log, TEXT("SDF.Random: seed %d, count %d, intersects %d, gen v%d"),
+				Random.Seed, Random.Count, Random.bIntersects ? 1 : 0, SDFRandomScene::GeneratorVersion);
+		}
 		
 		UE_LOG(LogTemp, Log,
 			TEXT("SDF.Primitives: %d x %d B | Position %d, Type %d, Rotation %d, Params %d, Op %d, BlendRadius %d, Flags %d, Pad %d"),

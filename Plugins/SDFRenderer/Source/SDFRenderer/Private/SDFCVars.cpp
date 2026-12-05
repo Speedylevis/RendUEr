@@ -1,6 +1,7 @@
 ﻿#include "SDFCVars.h"
 #include "SDFDebugModes.ush"
 #include "SDFSceneTypes.ush"
+#include "SDFRandomScene.h"
 
 namespace SDFCVars
 {
@@ -181,7 +182,8 @@ namespace SDFCVars
 		TEXT("r.SDF.Scene"), SDF_SCENE_AUTHORED,
 		TEXT("0: rung-3/4 test sphere (r.SDF.Sphere*)\n")
 		TEXT("1: prototype authored scene")
-		TEXT("2: white furnace (9 spheres, roughness 0-> 1, no lights, constant sky)"),
+		TEXT("2: white furnace (9 spheres, roughness 0-> 1, no lights, constant sky)")
+		TEXT("3: seeded random scene (r.SDF.RandomSeed / RandomCount, r.SDF.RandomNext)"),
 		ECVF_RenderThreadSafe);
 	
 	TAutoConsoleVariable<float> SceneOriginX(
@@ -282,5 +284,29 @@ namespace SDFCVars
 		TEXT("r.SDF.AOScale"), 100.0f,
 		TEXT("AO sampling reach in world units (prototype AO_SCALE).\n")
 		TEXT("Taps span ~0.01-0.13 x this."),
+		ECVF_RenderThreadSafe);
+	
+	/* RANDOM SCENE */
+	// Help text built from the constant, same pattern as GDebugHelp, so the number can't drift
+	static const FString GRandomCountHelp = FString::Printf(
+		TEXT("Generated primitives for r.SDF.Scene 3, ground excluded. Clamped to [0, %d].\n")
+		TEXT("Primitive i depends only on (seed, i): a smaller count is a prefix of a larger one."),
+		SDFRandomScene::MaxCount);
+	
+	TAutoConsoleVariable<int32> RandomSeed(
+		TEXT("r.SDF.RandomSeed"), 1,
+		TEXT("Seed for r.SDF.Scene 3. The same seed and count always generate the same primitives.\n")
+		TEXT("r.SDF.RandomNext steps it."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> RandomCount(
+		TEXT("r.SDF.RandomCount"), 64,
+		*GRandomCountHelp,
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> RandomIntersect(
+		TEXT("r.SDF.RandomIntersect"), 0,
+		TEXT("1: ~1 in 16 generated primitives become region-sized intersect volumes.\n")
+		TEXT("Leave 0 for scaling runs: intersects can never be culled and would muddy the curve."),
 		ECVF_RenderThreadSafe);
 }

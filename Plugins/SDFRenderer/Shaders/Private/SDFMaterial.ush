@@ -102,10 +102,43 @@ FSDFMaterial SDFFurnaceMaterial(int Id, uint PrimCount)
 		lerp(SDF_FURNACE_ROUGH_LO, SDF_FURNACE_ROUGH_HI, T), SDF_DIELECTRIC_R);
 }
 
+// Same permutation as the C++ generator's Pcg() even though nothing requires them to match
+uint SDFPcgHash(uint V)
+{
+	uint S = V * 747796405u + 2891336453u;
+	uint W = ((S >> ((S >> 28u) + 4u)) ^ S) * 277803737u;
+	return (W >> 22u) ^ W;
+}
+
+// r.SDF.Scene 3: index 0 is the ground, the rest derive from a hash of the index
+// ~1 in 4 metal, metal albedo is F0 so it stays bright
+// Cutters and intersects never reach this, SDFMapShaded only mixes material for unions
+FSDFMaterial SDFRandomMaterial(int Id, float3 Q, float ViewDist, uint PrimCount)
+{
+	// v1: ground first at index 0
+	//if (Id == 0) { return SDFCheckerboard(Q, ViewDist); }
+	
+	// v2: ground last
+	if (Id == int(PrimCount) - 1) { return SDFCheckerboard(Q, ViewDist); }
+	
+	uint H = SDFPcgHash(uint(Id));
+	float Hue = frac(float(Id) * 0.618033988749);
+	float3 Tint = saturate(abs(frac(Hue + float3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0);
+	float Rough = lerp(0.15, 0.8, float(H & 0xFFu) / 255.0);
+	bool bMetal = ((H >> 8) & 3u) == 0u;
+	
+	float3 Albedo = bMetal
+		? lerp(float3(0.9, 0.9, 0.9), Tint, 0.35)
+		: lerp(float3(0.5, 0.5, 0.5), Tint, 0.6) * 0.8;
+	
+	return SDFMat(Albedo, bMetal ? 1.0 : 0.0, Rough, SDF_DIELECTRIC_R);
+}
+
 // Prototype getMaterial(): compile-time SCENE_MODE becomes a runtime branch on the uniform
 FSDFMaterial SDFGetMaterial(int Id, float3 Q, float ViewDist, uint PrimCount)
 {
 	if (SceneSelect == SDF_SCENE_FURNACE)  { return SDFFurnaceMaterial(Id, PrimCount); }
 	if (SceneSelect == SDF_SCENE_AUTHORED) { return SDFAuthoredMaterial(Id, Q, ViewDist); }
+	if (SceneSelect == SDF_SCENE_RANDOM) { return SDFRandomMaterial(Id, Q, ViewDist, PrimCount); }
 	return SDFDefaultMaterial();
 }

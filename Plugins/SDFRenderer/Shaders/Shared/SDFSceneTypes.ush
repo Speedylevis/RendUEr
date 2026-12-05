@@ -23,6 +23,7 @@
 #define SDF_SCENE_TEST_SPHERE   0 // rung 3-4 CVar-driven sphere
 #define SDF_SCENE_AUTHORED      1 // initSceneAuthored() from prototype
 #define SDF_SCENE_FURNACE		2 // initSceneFurnace() from prototype
+#define SDF_SCENE_RANDOM		3 // seeded procedural scene, r.SDF.Random
 
 /* SHADE MASK */
 // r.SDF_OP_INTERSECT.ShadeMask bits, for bisecting the side-by-side one term at a time

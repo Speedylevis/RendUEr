@@ -28,3 +28,26 @@ static_assert(STRUCT_OFFSET(FSDFPrimitive, BlendRadius)	== 52,	"FSDFPrimitive::B
 static_assert(STRUCT_OFFSET(FSDFPrimitive, Flags)		== 56,	"FSDFPrimitive::Flags offset");
 static_assert(STRUCT_OFFSET(FSDFPrimitive, Pad)			== 60,	"FSDFPrimitive::Pad offset");
 static_assert(std::is_trivially_copyable_v<FSDFPrimitive>,		"FSDFPrimitive is uploaded with a memcpy");
+
+// Shared constructors for every C++ scene source (authored, furnace, random)
+// POD: every field is set explicitly (Pad included),
+// so no uninitialized bytes reach the GPU or the bitwise compare
+namespace SDFPrimUtil
+{
+	inline FVector4f QuatIdentity() { return FVector4f(0.0f, 0.0f, 0.0f, 1.0f); }
+	
+	inline FSDFPrimitive MakePrim(const FVector3f& Position, int32 Type, const FVector4f& Rotation,
+		const FVector4f& Params, int32 Op, float BlendRadius, int32 Flags)
+	{
+		FSDFPrimitive P;
+		P.Position = Position;
+		P.Type = Type;
+		P.Rotation = Rotation;
+		P.Params = Params;
+		P.Op = Op;
+		P.BlendRadius = BlendRadius;
+		P.Flags = Flags;
+		P.Pad = 0;
+		return P;
+	}
+}

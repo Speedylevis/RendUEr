@@ -9,6 +9,7 @@
 #include "../../Source/SDFRenderer/Public/SDFPrimitive.h"
 #include "SDFAuthoredScene.h"
 #include "SDFSceneBounds.h"
+#include "SDFRandomScene.h"
 #include "PostProcess/PostProcessInputs.h"
 
 // Registers a named bucket that `stat gpu` and Insights both report against
@@ -26,6 +27,7 @@ namespace
 		SDFAuthoredScene::BuildFrameList(
 			Prims,
 			Scene,
+			SDFRandomScene::ReadParams(),
 			SDFCVars::NudgePrim.GetValueOnRenderThread(),
 			SDFCVars::NudgeX.GetValueOnRenderThread());
 		
