@@ -19,7 +19,7 @@ DECLARE_GPU_STAT_NAMED(SDFDepthCopy, TEXT("SDF Depth Copy"));
 namespace
 {
 	FRDGBufferSRVRef CreatePrimitiveSRV(FRDGBuilder& GraphBuilder, int32 Scene, float BlendScale,
-		uint32& OutPrimCount, FSDFSceneBounds& OutBounds)
+		uint32& OutPrimCount, FSDFSceneBounds& OutBounds, FSDFAccelInfo& OutAccel)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SDF_UploadPrimitives);
 		
@@ -36,6 +36,17 @@ namespace
 		// From the list as uploaded, before the zero-size padding below
 		// Per frame, so edits and nudges are bounded with no dirty tracking
 		OutBounds = SDFSceneBounds::Compute(Prims, BlendScale);
+		
+		// The test sphere is drawn from SphereParams, not the buffer
+		// bCoversAll = false, not just !bValid: an empty-but-covered box tells the shader to discard everything
+		if (Scene == SDF_SCENE_TEST_SPHERE)
+		{
+			OutBounds = FSDFSceneBounds();
+			OutBounds.bCoversAll = false;
+		}
+		
+		// Same list and BlendScale as the bounds, before the zero-size padding
+		OutAccel = SDFSceneBounds::ResolveAccel(Prims, OutBounds, BlendScale);
 		
 		// RDG rejects zero-sized buffers
 		// The shader loops on SDFPrimCount, so this element is never read
@@ -116,11 +127,8 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	uint32 PrimCount = 0;
 	
 	FSDFSceneBounds Bounds;
-	
-	FRDGBufferSRVRef PrimitivesSRV = CreatePrimitiveSRV(GraphBuilder, Scene, BlendScale, PrimCount, Bounds);
-	
-	// The test sphere is drawn from SphereParams, not the buffer, so the buffer's bounds don't describe it
-	if (Scene == SDF_SCENE_TEST_SPHERE) { Bounds = FSDFSceneBounds(); }
+	FSDFAccelInfo Accel;
+	FRDGBufferSRVRef PrimitivesSRV = CreatePrimitiveSRV(GraphBuilder, Scene, BlendScale, PrimCount, Bounds, Accel);
 	
 	//RDG_GPU_STAT_SCOPE deprecated, combine event and stat scope into single statement:
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SDFRaymarch, "SDFRaymarch");
@@ -206,6 +214,9 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	PassParameters->ShadowEpsMul = FMath::Max(0.0f, SDFCVars::ShadowEpsMul.GetValueOnRenderThread());
 	// SDFCalcAO divides by this
 	PassParameters->AOScale = FMath::Max(1.0f, SDFCVars::AOScale.GetValueOnRenderThread());
+	
+	PassParameters->AccelMode = Accel.Mode;
+	PassParameters->GroundPlane = Accel.GroundPlane;
 	
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FSDFRaymarchPS> PixelShader(ShaderMap);

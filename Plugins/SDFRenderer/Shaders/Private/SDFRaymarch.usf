@@ -19,6 +19,7 @@
 #include "/Plugin/SDFRenderer/Private/SDFShading.ush"
 #include "/Plugin/SDFRenderer/Private/SDFDebugViews.ush"
 #include "/Plugin/SDFRenderer/Private/SDFBounds.ush"
+#include "/Plugin/SDFRenderer/Private/SDFTrace.ush"
 
 void MainPS(
 	float4 SvPosition : SV_POSITION,
@@ -53,7 +54,7 @@ void MainPS(
 		return;
 	}
 
-	FSDFMarchResult Res = SDFRayMarch(Ray, MaxDist);
+	FSDFMarchResult Res = SDFTrace(Ray, MaxDist);
 
 	// A miss discards instead of drawing skySharp
 	// The raster background must survive

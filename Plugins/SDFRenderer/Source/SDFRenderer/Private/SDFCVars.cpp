@@ -15,33 +15,34 @@ namespace SDFCVars
 	};
 	
 	const FSDFDebugModeInfo GDebugModes[] = {
-		{ DBG_DEFAULT,	TEXT("default (payload)") },
+		{ DBG_DEFAULT,		TEXT("default (payload)") },
 		{ DBG_STEPS_BW,	TEXT("step count, greyscale") },
-		{ DBG_STEPS_C,	TEXT("step count, heatmap") },
+		{ DBG_STEPS_C,		TEXT("step count, heatmap") },
 		{ DBG_STATUS,		TEXT("march status") },
 		{ DBG_DEPTH,		TEXT("linear depth, SDF over raster") },
 		{ DBG_PRIM,		TEXT("primitive ID") },
 		{ DBG_NORMAL,		TEXT("surface normal") },
 		{ DBG_CALLS,		TEXT("total field evaluations") },
 		{ DBG_DRIFT,		TEXT("map vs mapShaded distance drift (black = agree)") },
-		{ DBG_FURNACE,	TEXT("white furnace error, needs r.SDF.Scene 2") },
+		{ DBG_FURNACE,		TEXT("white furnace error, needs r.SDF.Scene 2") },
 		{ DBG_DISC,		TEXT("rung-0 test disc") },
 		{ DBG_FLAT,		TEXT("flat magenta)") },
-		{ DBG_HEATMAP,	TEXT("heatmap ramp") },
-		{ DBG_IDCOLOR,	TEXT("IdColor swatches") },
+		{ DBG_HEATMAP,		TEXT("heatmap ramp") },
+		{ DBG_IDCOLOR,		TEXT("IdColor swatches") },
 		{ DBG_SCREENUV,	TEXT("screen UV") },
 		{ DBG_RAYDIR,		TEXT("ray direction") },
 		{ DBG_RECON,		TEXT("ray/raster reconstruction difference, per axis") },
 		{ DBG_RAY_T,		TEXT("t along ray") },
-		{ DBG_RECON_SPLIT,TEXT("reconstruction diff, relative to t") },
-		{ DBG_DEPTH_DELTA,TEXT("signed SDF-vs-scene depth") },
+		{ DBG_RECON_SPLIT,	TEXT("reconstruction diff, relative to t") },
+		{ DBG_DEPTH_DELTA,	TEXT("signed SDF-vs-scene depth") },
 		{ DBG_VIEWZ,		TEXT("t*cos vs view matrix, two paths to the same ViewZ") },
-		{ DBG_CSG,		TEXT("cutter check")},
-		{ DBG_PRIMBUF,	TEXT("prim buffer vs ref table, per field") },
+		{ DBG_CSG,			TEXT("cutter check")},
+		{ DBG_PRIMBUF,		TEXT("prim buffer vs ref table, per field") },
 		{ DBG_NORMAL_WORLD,TEXT("surface normal, UE world axes (gizmo colors)") },
 		{ DBG_SHADOW,		TEXT("shadow visibility, RGB = key/fill/rim") },
 		{ DBG_AO,			TEXT("ambient occlusion, grayscale")	},
-		{ DBG_BOUNDS,			TEXT("CPU bounds and slab test against march")}
+		{ DBG_BOUNDS,		TEXT("CPU bounds and slab test against march")},
+		{ DBG_ACCEL,		TEXT("accelerated trace vs full march (magenta = lost hit)")}
 	};
 	
 	FString BuildDebugHelp()
@@ -308,5 +309,24 @@ namespace SDFCVars
 		TEXT("r.SDF.RandomIntersect"), 0,
 		TEXT("1: ~1 in 16 generated primitives become region-sized intersect volumes.\n")
 		TEXT("Leave 0 for scaling runs: intersects can never be culled and would muddy the curve."),
+		ECVF_RenderThreadSafe);
+	
+	/* MARCH ACCELERATION */
+	// Off by default, so the existing baselines reproduce
+	// Flip after DBG_ACCEL is clean
+	TAutoConsoleVariable<int32> BoxInterval(
+		TEXT("r.SDF.BoxInterval"), 0,
+		TEXT("Clip the march to the scene AABB, padded by the hit epsilon at r.SDF.MaxDist.\n")
+		TEXT("Rays that miss the box are discarded without marching.\n")
+		TEXT("Only acts when no unbounded primitive is active (r.SDF.Ground 0, or no ground in the scene):\n")
+		TEXT("otherwise a ray that misses the box can still hit the floor."),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> AnalyticGround(
+		TEXT("r.SDF.AnalyticGround"), 0,
+		TEXT("With exactly one hard ground plane active: march only inside the padded scene AABB\n")
+		TEXT("and solve the plane directly outside it, removing the floor's grazing march.\n")
+		TEXT("Independent of r.SDF.BoxInterval, each acts in its own regime.\n")
+		TEXT("r.SDF.DumpPrims logs which mode is live and why."),
 		ECVF_RenderThreadSafe);
 }

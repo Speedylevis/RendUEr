@@ -32,3 +32,9 @@
 #define SDF_SHADE_IBL_DIFFUSE		4
 #define SDF_SHADE_IBL_SPEC			8
 #define SDF_SHADE_ALL				15
+
+/* MARCH ACCELERATION */
+// Resolved on the CPU per frame (SDFSceneBounds::ResolveAccel), uploaded as AccelMode
+#define SDF_ACCEL_NONE				0 // full march from t = 0
+#define SDF_ACCEL_BOX_INTERVAL		1 // r.SDF.BoxInterval, no unbounded primitive active
+#define SDF_ACCEL_ANALYTICAL_GROUND 2 // r.SDF.AnalyticalGround, exactly one hard ground plane

@@ -184,9 +184,15 @@ static FAutoConsoleCommand GSDFDumpPrimsCmd(
 		}
 		
 		// Same clamp as the view extension, so the logged bounds are the uploaded bounds
-		const FSDFSceneBounds B = SDFSceneBounds::Compute(
-			Prims, FMath::Max(0.0f, SDFCVars::BlendScale.GetValueOnGameThread()));
+		float BlendScale = FMath::Max(0.0f, SDFCVars::BlendScale.GetValueOnGameThread());
+		FSDFSceneBounds B = SDFSceneBounds::Compute(Prims, BlendScale);
+		if (Scene == SDF_SCENE_TEST_SPHERE) { B = FSDFSceneBounds(); B.bCoversAll = false; }
+		
 		UE_LOG(LogTemp, Log, TEXT("SDF.SceneBounds valid %d Min(%.3f, %.3f %.3f) Max(%.3f, %.3f, %.3f)"),
 			B.bValid ? 1 : 0, B.Min.X, B.Min.Y, B.Min.Z, B.Max.X, B.Max.Y, B.Max.Z);
+		
+		const FSDFAccelInfo A = SDFSceneBounds::ResolveAccel(Prims, B, BlendScale);
+		UE_LOG(LogTemp, Log, TEXT("SDF.Accel mode %d (%s), ground index %d, plane (%.6g, %.6g, %.6g, %.6g)"),
+			A.Mode, A.Reason, A.GroundIndex, A.GroundPlane.X, A.GroundPlane.Y, A.GroundPlane.Z, A.GroundPlane.W);
 	})
 );

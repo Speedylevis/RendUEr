@@ -1,0 +1,94 @@
+﻿#pragma once
+
+#include "/Plugin/SDFRenderer/Shared/SDFSceneTypes.ush"
+#include "/Plugin/SDFRenderer/Shared/SDFDebugModes.ush"
+#include "/Plugin/SDFRenderer/Private/SDFCommon.ush"
+#include "/Plugin/SDFRenderer/Private/SDFScene.ush"
+#include "/Plugin/SDFRenderer/Private/SDFMarch.ush"
+#include "/Plugin/SDFRenderer/Private/SDFBounds.ush"
+
+#define SDF_T_NEVER 1e30
+
+// First t where the ground falls below the hit epsilon: where the march would stop with unlimited steps
+// G(t) = G0 + GD*t, Eps(t) = max(HitEpsMin, C*t)
+// G < max(A, B) is (G < A) or (G < B), so the answer is the earlier of two linear crossings
+// Both sets are [t, inf) once entered, so the "first" is also "every t after"
+float SDFGroundHitT(float3 Ro, float3 Rd)
+{
+	float G0 = dot(Ro, GroundPlane.xyz) + GroundPlane.w;
+	float GD = dot(Rd, GroundPlane.xyz);
+	float C = SDFHitEpsSlope();
+	
+	// Constant floor of the epsilon
+	float TA = SDF_T_NEVER;
+	if (G0 < HitEpsMin) { TA = 0.0; }
+	else if (GD < 0.0) { TA = (G0 - HitEpsMin) / -GD; }
+	
+	// Footprint term: G0 + (GD - C) t < 0
+	// Finite even for rays parallel to the floor or slightly above it, because the epsilon grows with t:
+	// that is the march's horizon behavior, not an error
+	float TB = SDF_T_NEVER;
+	if (G0 < 0.0) { TB = 0.0; }
+	else if (GD < C) { TB = G0 / (C - GD); }
+	
+	return min(TA, TB);
+}
+
+// Payload entry point
+// SDFRayMarch stays the reference
+// DBG_ACCEL diffs the two
+FSDFMarchResult SDFTrace(FSDFRay Ray, float TMax)
+{
+	if (AccelMode == SDF_ACCEL_NONE) { return SDFRayMarch(Ray, TMax); }
+	
+	float3 Ro = SDFTranslatedToScene(Ray.Origin);
+	float3 Rd = SDFTranslatedToSceneDir(Ray.Direction);
+	
+	// A hit is accepted up to Eps from the surface, so the reportable set is the box grown by Eps
+	// Eps grows with t, so its value at MaxDist covers every t the march can reach
+	// Unpadded, grazing silhouettes get clipped: the failure DBG_BOUNDS showed
+	float Pad = SDFHitEps(MaxDist);
+	
+	float TEnter = SDF_T_NEVER;
+	float TExit = SDF_T_NEVER;
+	bool bBox = SceneBoundsValid != 0
+		&& SDFRayAABB(Ro, Rd, SceneBoundsMin - Pad, SceneBoundsMax + Pad, TEnter, TExit)
+		&& TEnter <= TMax;
+	
+	// BOX INTERVAL
+	if (AccelMode == SDF_ACCEL_BOX_INTERVAL)
+	{
+		if (!bBox) { return SDFMarchSkipped(MARCH_MISS, TMax); }
+		return SDFRayMarchRange(Ray, TEnter, min(TExit, TMax));
+	}
+	
+	// ANALYTIC GROUND
+	// Outsided the padded box, field < Eps exactly where G < Eps
+	float TG = SDFGroundHitT(Ro, Rd);
+	
+	// Whole ray outside the box, or the floor comes before it
+	// Camera inside teh box gives TEnter = 0, so this never fires there
+	if (!bBox || TG < TEnter)
+	{
+		 if (TG <= TMax) { return SDFMarchSkipped(MARCH_HIT, TG); }
+		return SDFMarchSkipped(MARCH_MISS, TMax);
+	}
+	
+	// Inside the box the ground interacts with everything (fillets, cutters), so march the full field
+	FSDFMarchResult Res = SDFRayMarchRange(Ray, TEnter, min(TExit, TMax));
+	
+	// Left the box with range to spare: outside again, the march stops at the later of the exit and TG
+	// TG < TExit with no hit means the ray left the box below the floor (through a carve),
+	// and the full march would stop on its first step past the exit
+	if (Res.Status == MARCH_MISS && TExit < TMax)
+	{
+		float T = max(TG, TExit);
+		if (T <= TMax)
+		{
+			Res.Status = MARCH_HIT;
+			Res.T = T;
+		}
+	}
+	
+	return Res;
+}

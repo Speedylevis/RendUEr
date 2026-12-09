@@ -50,6 +50,11 @@ float3 SceneBoundsMin;
 float3 SceneBoundsMax;
 int SceneBoundsValid;
 
+// SDF_ACCEL_*, resolved on the CPU per frame
+int AccelMode;
+// Scene space, SDF_ACCEL_ANALYTIC_GROUND only: G(P) = dot(P, xyz) + w
+float4 GroundPlane;
+
 int DebugMode;
 
 bool SDFIsFurnace() { return SceneSelect == SDF_SCENE_FURNACE; }

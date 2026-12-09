@@ -84,4 +84,8 @@ namespace SDFCVars
 	extern TAutoConsoleVariable<int32> RandomSeed;
 	extern TAutoConsoleVariable<int32> RandomCount;
 	extern TAutoConsoleVariable<int32> RandomIntersect;
+	
+	/* MARCH ACCELERATION */
+	extern TAutoConsoleVariable<int32> BoxInterval;
+	extern TAutoConsoleVariable<int32> AnalyticGround;
 }

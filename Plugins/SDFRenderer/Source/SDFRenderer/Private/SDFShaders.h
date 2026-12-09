@@ -49,6 +49,8 @@ public:
 		SHADER_PARAMETER(FVector3f, SceneBoundsMin)
 		SHADER_PARAMETER(FVector3f, SceneBoundsMax)
 		SHADER_PARAMETER(int32, SceneBoundsValid)
+		SHADER_PARAMETER(int32, AccelMode)
+		SHADER_PARAMETER(FVector4f, GroundPlane)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 

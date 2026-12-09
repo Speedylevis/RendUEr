@@ -7,6 +7,7 @@
 #include "/Plugin/SDFRenderer/Private/SDFNormal.ush"
 #include "/Plugin/SDFRenderer/Private/SDFShading.ush"
 #include "/Plugin/SDFRenderer/Private/SDFBounds.ush"
+#include "/Plugin/SDFRenderer/Private/SDFTrace.ush"
 
 #define SDF_DRIFT_TOL			1e-3 // below this is float noise, not divergence
 #define SDF_DRIFT_PRECISION		0.1
@@ -527,6 +528,45 @@ bool SDFDebugView(
 				else { C = float3(0.25, 0.25, 0.25) + Tint; }
 				
 				if (WriteDepth != 0) { OutDepth = SDFDeviceZFromT(Ray, Res.T); }
+			}
+			
+			OutColor = float4(C, 1.0);
+			return true;
+		}
+	
+	case DBG_ACCEL:
+		{
+			// Accelerated trace against the full march from t = 0
+			// Black = both miss
+			// Blue = both miss, and the accelerated path never marched (skipped)
+			// Dim id = both hit, within the hit band of each other
+			// Red = both hit, farther apart than the hit band (brighter = more bands)
+			// Yellow = accelerated hit where the full march didn't (expected where it exhausted, or at the MaxDist rim)
+			// Magenta = FAILURE: the full march hit and the accelerated path didn't
+			FSDFMarchResult Ref = SDFRayMarch(Ray, MaxDist);
+			FSDFMarchResult Acc = SDFTrace(Ray, MaxDist);
+			
+			bool bRefHit = Ref.Status == MARCH_HIT;
+			bool bAccHit = Acc.Status == MARCH_HIT;
+			
+			float3 C = (Acc.StepCt == 0) ? float3(0.0, 0.0, 0.35) : float3(0.0, 0.0, 0.0);
+			
+			if (bRefHit && !bAccHit) { C = float3(1.0, 0.0, 1.0); }
+			else if (!bRefHit && bAccHit) { C = float3(1.0, 1.0, 0.0); }
+			else if (bRefHit && bAccHit)
+			{
+				float3 PT = Ray.Origin + Ray.Direction * Ref.T;
+				float3 N = SDFCalcNormalWorld(PT, Ref.T);
+				
+				// The hit test bounds error perpendicular to the surface, along the ray it grows by 1/cos
+				float Band = 2.0 * SDFHitEps(max(Ref.T, Acc.T)) / max(abs(dot(N, Ray.Direction)), 0.05);
+				float Err = abs(Acc.T - Ref.T) / Band;
+				
+				int Id;
+				SDFMapId(PT, Id);
+				C = (Err <= 1.0)
+					? IdColor(Id) * 0.3
+					: lerp(float3(0.4, 0.0, 0.0), float3(1.0, 0.2, 0.0), saturate((Err - 1.0) / 9.0));
 			}
 			
 			OutColor = float4(C, 1.0);

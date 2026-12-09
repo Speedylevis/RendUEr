@@ -27,12 +27,20 @@ float SDFHitEps(float T)
 	return max(HitEpsMin, T * 2.0 * PixelEpsFrac / (FocalY * View.ViewSizeAndInvSize.y));
 }
 
+// Footprint slope: SDFHitEps(T) == max(HitEpsMin, T * SDFHitEpsSlope())
+// Same expression as SDFHitEps at T = 1, change both or neither
+// The analytic ground solves against the threshold the march tests
+float SDFHitEpsSlope()
+{
+	float FocalY = View.ViewToClip[1][1];
+	return 2.0 * PixelEpsFrac / (FocalY * View.ViewSizeAndInvSize.y);
+}
+
 // [loop] on a 255-iteration body is insurance against the compiler deciding to unroll
-// It costs nothing here and it will matter a lot once rung 6 nests a primitive loop inside
-FSDFMarchResult SDFRayMarch(FSDFRay Ray, float TMax)
+FSDFMarchResult SDFRayMarchRange(FSDFRay Ray, float TMin, float TMax)
 {
 	FSDFMarchResult Res;
-	Res.T = 0.0; // MIN_DIST
+	Res.T = TMin; // MIN_DIST
 	Res.Id = -1;
 	Res.Status = MARCH_EXHAUST;
 
@@ -61,5 +69,22 @@ FSDFMarchResult SDFRayMarch(FSDFRay Ray, float TMax)
 	// Assigned after the loop so the counts match the prototype exactly:
 	// index-at-break on hit/miss, SDF_MAX_STEPS on exhaust
 	Res.StepCt = Step;
+	return Res;
+}
+
+// Unchanged signature: DBG_BOUNDS and DBG_ACCEL uses it as the reference
+FSDFMarchResult SDFRayMarch(FSDFRay Ray, float TMax)
+{
+	return SDFRayMarchRange(Ray, 0.0, TMax);
+}
+
+// Decided without marching: StepCt 0, so DBG_STEPS shows the skip as black
+FSDFMarchResult SDFMarchSkipped(int Status, float T)
+{
+	FSDFMarchResult Res;
+	Res.StepCt = 0;
+	Res.Status = Status;
+	Res.T = T;
+	Res.Id = -1;
 	return Res;
 }
