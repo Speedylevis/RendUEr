@@ -34,6 +34,7 @@ namespace SDFCVars
 	extern TAutoConsoleVariable<int32> WriteDepth;
 	extern TAutoConsoleVariable<int32> DepthCopy;
 	extern TAutoConsoleVariable<float> DepthDeltaRange;
+	extern TAutoConsoleVariable<int32> DepthClamp;
 	
 	/* DEBUG VIEW SCALING */
 	

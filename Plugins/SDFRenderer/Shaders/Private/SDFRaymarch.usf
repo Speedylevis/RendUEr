@@ -54,7 +54,12 @@ void MainPS(
 		return;
 	}
 
-	FSDFMarchResult Res = SDFTrace(Ray, MaxDist);
+	// tMax from scene depth
+	// 2 savings: the march stops at the raster surface, and a hit behind the raster
+	// no longer gets fully shaded (normal, 3 shadow marches, AO) before the depth test discards it
+	// DeviceZ was already loaded above, so this costs no extra fetch
+	float TMax = (DepthClamp != 0) ? SDFDepthClampTMax(Ray, DeviceZ, MaxDist) : MaxDist;
+	FSDFMarchResult Res = SDFTrace(Ray, TMax);
 
 	// A miss discards instead of drawing skySharp
 	// The raster background must survive
@@ -79,7 +84,7 @@ void MainPS(
 	// CF_GreaterEqual against the stored value kills this pixel if the base pass put a surface in front,
 	// and color is never written
 	// Note what that costs - the march already ran to completion for a pixel that was always dead
-	// Clamping tMax by scene depth is rung 11, and this is the waste it recovers
+	// Recovered by clamping using TMax
 	
 	// Scene color is stored pre-exposed:
 	// Every base-pass writer multiplies by ViewPreExpose and post divides it back out before applying real exposure

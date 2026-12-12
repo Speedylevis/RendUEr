@@ -55,6 +55,8 @@ int AccelMode;
 // Scene space, SDF_ACCEL_ANALYTIC_GROUND only: G(P) = dot(P, xyz) + w
 float4 GroundPlane;
 
+int DepthClamp;
+
 int DebugMode;
 
 bool SDFIsFurnace() { return SceneSelect == SDF_SCENE_FURNACE; }

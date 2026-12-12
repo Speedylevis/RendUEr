@@ -218,6 +218,8 @@ void FSDFViewExtension::PrePostProcessPass_RenderThread(
 	PassParameters->AccelMode = Accel.Mode;
 	PassParameters->GroundPlane = Accel.GroundPlane;
 	
+	PassParameters->DepthClamp = SDFCVars::DepthClamp.GetValueOnRenderThread();
+	
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FSDFRaymarchPS> PixelShader(ShaderMap);
 

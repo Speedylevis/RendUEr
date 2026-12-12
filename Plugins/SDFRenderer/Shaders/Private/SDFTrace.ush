@@ -9,6 +9,27 @@
 
 #define SDF_T_NEVER 1e30
 
+// t along this pixel's ray where the rasterized surface sits
+// Inverse of SDFDeviceZFromT: same cosine, same reason
+// Reversed-Z: 0 is the far plane at infinity (sky), nothing to stop at
+float SDFRasterT(FSDFRay Ray, float DeviceZ)
+{
+	if (DeviceZ <= 0.0) { return  SDF_T_NEVER; }
+	return ConvertFromDeviceZ(DeviceZ) / max(dot(Ray.Direction, View.ViewForward), 1e-4);
+}
+
+// Nothing past the raster surface can pass CF_GreaterEqual, so don't march there
+// Padded by one hit epsilon: any hit the unclamped march finds at T <= TRaster + Eps is reproduced
+// step for step (the loop state never depends on TMax until it terminates), and any hit beyond
+// that encodes strictly behind the stored depth, so the hardware would have rejected it anyway
+// Float disagreement at contact lien can only keep a pixel, never drop one: the depth test stays the arbiter
+float SDFDepthClampTMax(FSDFRay Ray, float DeviceZ, float TMax)
+{
+	float TRaster = SDFRasterT(Ray, DeviceZ);
+	if (TRaster >= TMax) { return TMax; }
+	return min(TMax, TRaster + SDFHitEps(TRaster));
+}
+
 // First t where the ground falls below the hit epsilon: where the march would stop with unlimited steps
 // G(t) = G0 + GD*t, Eps(t) = max(HitEpsMin, C*t)
 // G < max(A, B) is (G < A) or (G < B), so the answer is the earlier of two linear crossings

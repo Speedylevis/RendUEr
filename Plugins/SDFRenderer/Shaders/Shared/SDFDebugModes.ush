@@ -38,6 +38,7 @@
 #define DBG_AO				25
 #define DBG_BOUNDS			26
 #define DBG_ACCEL			27
+#define DBG_DEPTH_CLAMP		28
 
 /* March Statuses */
 #define MARCH_HIT     0

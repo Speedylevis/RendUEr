@@ -42,7 +42,8 @@ namespace SDFCVars
 		{ DBG_SHADOW,		TEXT("shadow visibility, RGB = key/fill/rim") },
 		{ DBG_AO,			TEXT("ambient occlusion, grayscale")	},
 		{ DBG_BOUNDS,		TEXT("CPU bounds and slab test against march")},
-		{ DBG_ACCEL,		TEXT("accelerated trace vs full march (magenta = lost hit)")}
+		{ DBG_ACCEL,		TEXT("accelerated trace vs full march (magenta = lost hit)")},
+		{ DBG_DEPTH_CLAMP,	TEXT("depth clamp vs unclamped trace")}
 	};
 	
 	FString BuildDebugHelp()
@@ -95,7 +96,7 @@ namespace SDFCVars
 	
 	TAutoConsoleVariable<float> MaxDist(
 		TEXT("r.SDF.MaxDist"), 10000.0f,
-		TEXT("Ray march tMax (uu). Scene-depth clamping replaces this at rung 11."),
+		TEXT("Ray march tMax (uu). Scene-depth clamps below it (r.SDF.DepthClamp)."),
 		ECVF_RenderThreadSafe);
 	
 	TAutoConsoleVariable<float> StepScale(
@@ -132,6 +133,13 @@ namespace SDFCVars
 	TAutoConsoleVariable<float> DepthDeltaRange(
 		TEXT("r.SDF.DepthDeltaRange"), 100.0f,
 		TEXT("World units mapped to a saturated channel in signed depth-delta view"),
+		ECVF_RenderThreadSafe);
+	
+	TAutoConsoleVariable<int32> DepthClamp(
+		TEXT("r.SDF.DepthClamp"), 1,
+		TEXT("Clamp the march's tMax to the rasterized surface under each pixel.\n")
+		TEXT("0: march to r.SDF.MaxDist and let the depth test reject occluded hits.\n")
+		TEXT("The image must be identical either way, only cost changes."),
 		ECVF_RenderThreadSafe);
 	
 	/* DEBUG VIEW SCALING */
@@ -312,10 +320,8 @@ namespace SDFCVars
 		ECVF_RenderThreadSafe);
 	
 	/* MARCH ACCELERATION */
-	// Off by default, so the existing baselines reproduce
-	// Flip after DBG_ACCEL is clean
 	TAutoConsoleVariable<int32> BoxInterval(
-		TEXT("r.SDF.BoxInterval"), 0,
+		TEXT("r.SDF.BoxInterval"), 1,
 		TEXT("Clip the march to the scene AABB, padded by the hit epsilon at r.SDF.MaxDist.\n")
 		TEXT("Rays that miss the box are discarded without marching.\n")
 		TEXT("Only acts when no unbounded primitive is active (r.SDF.Ground 0, or no ground in the scene):\n")
@@ -323,7 +329,7 @@ namespace SDFCVars
 		ECVF_RenderThreadSafe);
 	
 	TAutoConsoleVariable<int32> AnalyticGround(
-		TEXT("r.SDF.AnalyticGround"), 0,
+		TEXT("r.SDF.AnalyticGround"), 1,
 		TEXT("With exactly one hard ground plane active: march only inside the padded scene AABB\n")
 		TEXT("and solve the plane directly outside it, removing the floor's grazing march.\n")
 		TEXT("Independent of r.SDF.BoxInterval, each acts in its own regime.\n")

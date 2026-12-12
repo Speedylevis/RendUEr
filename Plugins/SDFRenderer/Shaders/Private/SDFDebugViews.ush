@@ -573,6 +573,38 @@ bool SDFDebugView(
 			return true;
 		}
 	
+	case DBG_DEPTH_CLAMP:
+		{
+			// Payload trace with and without the clamp, both through SDFTrace, ignores r.SDF.DepthClamp
+			// "Visible" = hit AND passes the same CF_GreaterEqual test the output merger runs
+			// Black = no change
+			// Heatmap = steps saved on a ray that ends the sasme way (StepsVisRange scale)
+			// White = unclamped hit behind raster: marched AND shaded for nothing, clamped discards first
+			// Magenta = FAILURE: a visible result lost or moved by the clamp
+			FSDFMarchResult Full = SDFTrace(Ray, MaxDist);
+			FSDFMarchResult Clmp = SDFTrace(Ray, SDFDepthClampTMax(Ray, DeviceZ, MaxDist));
+			
+			bool bFullVis = Full.Status == MARCH_HIT && SDFDeviceZFromT(Ray, Full.T) >= DeviceZ;
+			bool bClmpVis = Clmp.Status == MARCH_HIT && SDFDeviceZFromT(Ray, Clmp.T) >= DeviceZ;
+			
+			float3 C = float3(0.0, 0.0, 0.0);
+			if (bFullVis != bClmpVis || (bFullVis && abs(Full.T - Clmp.T) > SDFHitEps(Full.T)))
+			{
+				C = float3(1.0, 0.0, 1.0);
+			}
+			else if (Full.Status == MARCH_HIT && !bFullVis)
+			{
+				C = float3(1.0, 1.0, 1.0);
+			}
+			else if (Full.StepCt > Clmp.StepCt)
+			{
+				C = Heatmap(saturate(float(Full.StepCt - Clmp.StepCt) / max(StepsVisRange, 1.0)));
+			}
+			
+			OutColor = float4(C, 1.0);
+			return true;
+		}
+	
 	default:
 		OutColor = float4(UnimplementedStripes(SvPixelPos), 1.0);
 		return true;
