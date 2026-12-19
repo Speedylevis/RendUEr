@@ -10,7 +10,11 @@ public class RendUEr : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] {  });
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"SDFRenderer", // only for the SDFRenderer's public include path (Shaders/Shared) to the .ush constants
+			"RHI" // RHIGetGPUFrameCycles for the HUD
+		});
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
